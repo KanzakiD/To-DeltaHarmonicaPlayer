@@ -52,7 +52,7 @@ public sealed class MainForm : Form
     private BackgroundSettings _appearance = new();
     private BackgroundArt? _background;
 
-    private NoScrollListBox _songList = null!;
+    private LibraryListView _songList = null!;
     private NoteStrip _strip = null!;
     private KeyMapPanel _keymap = null!;
     private Label _lblTitle = null!;
@@ -300,22 +300,12 @@ public sealed class MainForm : Form
         btnRefresh.Click += (_, _) => ReloadLibrary();
         buttons.Controls.AddRange([btnMidi, btnText, btnFolder, btnRefresh]);
 
-        _songList = new NoScrollListBox
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(20, 21, 23),
-            ForeColor = Theme.Text,
-            BorderStyle = BorderStyle.None,
-            DrawMode = DrawMode.OwnerDrawFixed,
-            ItemHeight = 42,
-            IntegralHeight = false,
-            HorizontalScrollbar = false,
-        };
-        _songList.DrawItem += SongList_DrawItem;
-        _songList.MouseClick += (_, e) => ToggleFavoriteAt(e.Location);
+        _songList = new LibraryListView { Dock = DockStyle.Fill };
+        _songList.RowPainter = PaintSongRow;
+        _songList.StarClicked += ToggleFavorite;
         _songList.ScrollChanged += (_, _) => SyncListScroll();
         _songList.Resize += (_, _) => SyncListScroll();
-        _songList.SelectedIndexChanged += (_, _) =>
+        _songList.SelectionChanged += (_, _) =>
         {
             SyncListScroll();
             if (_suppressUi) return;
@@ -743,24 +733,15 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>开发期性能统计：DrawItem 的调用次数与总耗时。</summary>
-    internal static long DrawTicks;
-    internal static int DrawCalls;
-
-    private void SongList_DrawItem(object? sender, DrawItemEventArgs e)
+    /// <summary>
+    /// 画一行的内容。背景与选中底色由 <see cref="LibraryListView"/> 统一画，
+    /// 这里只负责文字和星标，避免每行重复铺背景。
+    /// </summary>
+    private void PaintSongRow(Graphics g, Rectangle bounds, int index, bool selected)
     {
-        if (e.Index < 0 || e.Index >= _items.Count) return;
+        if (index < 0 || index >= _items.Count) return;
 
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var item = _items[e.Index];
-        var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-        // 列表行也画背景帧，整窗背景才能透到左栏，而不是只在中间露一块
-        Backdrop.Paint(e.Graphics, _songList, Theme.Panel, selected ? 170 : 160, e.Bounds);
-        if (selected)
-        {
-            e.Graphics.FillRectangle(_brushSelectedRow, e.Bounds);
-            e.Graphics.FillRectangle(_brushAccent, e.Bounds.X, e.Bounds.Y + 4, 3, e.Bounds.Height - 8);
-        }
+        var item = _items[index];
 
         // 字体与画刷每帧都要用，滚动时列表会重画十几行，改成共享实例，避免反复创建 GDI 对象
         var titleFont = Theme.UiFont(9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
@@ -770,43 +751,35 @@ public sealed class MainForm : Form
 
         // 右侧留出星标的位置，标题不压上去
         // GDI 的 TextRenderer 比 GDI+ 的 DrawString 快，滚动时一帧要画十几行文字，差得很明显
-        var textWidth = e.Bounds.Width - 20 - FavStarWidth;
-        var titleRect = new Rectangle(e.Bounds.X + 12, e.Bounds.Y + 4, textWidth, 20);
-        TextRenderer.DrawText(e.Graphics, item.Title, titleFont, titleRect, titleColor,
-            _textFlags);
+        var textWidth = bounds.Width - 20 - FavStarWidth;
+        var titleRect = new Rectangle(bounds.X + 12, bounds.Y + 4, textWidth, 20);
+        TextRenderer.DrawText(g, item.Title, titleFont, titleRect, titleColor, _textFlags);
 
-        var subRect = new Rectangle(e.Bounds.X + 12, e.Bounds.Y + 23, textWidth, 16);
-        TextRenderer.DrawText(e.Graphics, item.Subtitle, bodyFont, subRect, bodyColor,
-            _textFlags);
+        var subRect = new Rectangle(bounds.X + 12, bounds.Y + 23, textWidth, 16);
+        TextRenderer.DrawText(g, item.Subtitle, bodyFont, subRect, bodyColor, _textFlags);
 
         // 星标：实心金色=已收藏，空心灰色=未收藏。音阶自检这类虚拟项不参与收藏
         if (item.Kind is LibKind.Text or LibKind.Midi)
         {
             var fav = _favorites.Contains(item.Title);
             // 行高 42，星标占满整行高度并居中；14pt 的星形约 20px，肉眼一眼能分辨实心与空心
-            var starRect = new Rectangle(e.Bounds.Right - FavStarWidth - 2, e.Bounds.Y + 2, FavStarWidth, e.Bounds.Height - 4);
-            TextRenderer.DrawText(e.Graphics, fav ? "★" : "☆", Theme.UiFont(14f), starRect,
+            var starRect = new Rectangle(bounds.Right - FavStarWidth - 2, bounds.Y + 2,
+                FavStarWidth, bounds.Height - 4);
+            TextRenderer.DrawText(g, fav ? "★" : "☆", Theme.UiFont(14f), starRect,
                 fav ? Theme.Warn : Color.FromArgb(100, 104, 110), _starFlags);
         }
-
-        DrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
-        DrawCalls++;
     }
 
-    /// <summary>点击列表行右侧的星标：只切换收藏，不切换当前曲目。</summary>
-    private void ToggleFavoriteAt(Point p)
+    /// <summary>点某一行的星标：只切换收藏，不切换当前曲目。</summary>
+    private void ToggleFavorite(int index)
     {
-        var index = _songList.IndexFromPoint(p);
         if (index < 0 || index >= _items.Count) return;
         var item = _items[index];
         if (item.Kind is not (LibKind.Text or LibKind.Midi)) return;
 
-        var rect = _songList.GetItemRectangle(index);
-        if (p.X < rect.Right - FavStarWidth - 6) return;
-
         _favorites.Toggle(item.Title);
         UpdateFavButton();
-        _songList.Invalidate(rect);
+        _songList.Invalidate(_songList.GetItemRectangle(index));
         if (_favOnly && !_favorites.Contains(item.Title))
         {
             // 取消收藏后立刻从"仅收藏"列表里消失
@@ -830,7 +803,7 @@ public sealed class MainForm : Form
     {
         if (_listScroll is null || !_songList.IsHandleCreated) return;
         var visible = _songList.ClientSize.Height / Math.Max(1, _songList.ItemHeight);
-        _listScroll.SetRange(_songList.Items.Count, Math.Max(1, visible), _songList.TopIndex);
+        _listScroll.SetRange(_songList.RowCount, Math.Max(1, visible), _songList.TopIndex);
     }
 
     private void SetFavoritesOnly(bool on)
@@ -983,11 +956,8 @@ public sealed class MainForm : Form
         }
 
         _suppressUi = true;
-        _songList.BeginUpdate();
-        _songList.Items.Clear();
-        foreach (var item in _items) _songList.Items.Add(item);
-        _songList.EndUpdate();
-        _songList.AllowEraseOnce();   // 项数可能变少，空白区要擦一次，否则残留旧行
+        _songList.RowCount = _items.Count;
+        _songList.Reload();
         _suppressUi = false;
         SyncListScroll();
 
@@ -1003,10 +973,8 @@ public sealed class MainForm : Form
                 Title = hint,
             });
             _suppressUi = true;
-            _songList.BeginUpdate();
-            _songList.Items.Clear();
-            foreach (var item in _items) _songList.Items.Add(item);
-            _songList.EndUpdate();
+            _songList.RowCount = _items.Count;
+            _songList.Reload();
             _suppressUi = false;
             SyncListScroll();
             _songList.SelectedIndex = 0;
@@ -1334,16 +1302,16 @@ public sealed class MainForm : Form
 
         bool near(int a, int b) => Math.Abs(a - b) <= 1;
 
-        if (_songList.Items.Count <= _songList.VisibleRowCount)
+        if (_songList.RowCount <= _songList.VisibleRowCount)
         {
-            lines.Add($"SKIP 条目 {_songList.Items.Count} 不足一屏 {_songList.VisibleRowCount}");
+            lines.Add($"SKIP 条目 {_songList.RowCount} 不足一屏 {_songList.VisibleRowCount}");
             return lines;
         }
 
         _songList.ScrollToRow(0);
         SyncListScroll();
         var start = _songList.TopIndex;
-        lines.Add($"可见行 {_songList.VisibleRowCount} / 共 {_songList.Items.Count} 条，起始 TopIndex={start}");
+        lines.Add($"可见行 {_songList.VisibleRowCount} / 共 {_songList.RowCount} 条，起始 TopIndex={start}");
 
         Wheel(-120);
         var down = _songList.TopIndex;
@@ -1365,7 +1333,7 @@ public sealed class MainForm : Form
         lines.Add($"{(_songList.TopIndex == 0 ? "PASS" : "FAIL")} 滚到顶回到 0：{_songList.TopIndex}");
 
         // 拖动/点击滚动条走另一个入口，这里确认它也能驱动列表
-        _listScroll.SetRange(_songList.Items.Count, _songList.VisibleRowCount, 9999);
+        _listScroll.SetRange(_songList.RowCount, _songList.VisibleRowCount, 9999);
         var clamped = _listScroll.TopIndex;
         lines.Add($"{(clamped == max ? "PASS" : "FAIL")} 滚动条越界被夹到末页：{clamped} / {max}");
 
@@ -1403,9 +1371,6 @@ public sealed class MainForm : Form
 
     /// <summary>开发期核对：把曲库首行设到指定索引，用于验证滚动后背景是否错位。</summary>
     public void SetLibraryTopIndex(int index) => _songList.TopIndex = index;
-
-    /// <summary>开发期性能测量：强制把曲库当前画面画完（含 WM_PAINT 排队的那一次）。</summary>
-    public void RefreshList() => _songList.Update();
 
     /// <summary>开发期核对拖动：把自绘滚动条交给测试代码发真实鼠标消息。</summary>
     public DarkScrollBar ListScrollBar => _listScroll;

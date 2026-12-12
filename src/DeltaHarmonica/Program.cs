@@ -38,10 +38,11 @@ internal static class Program
             return;
         }
 
-        // 验证曲库搜索：设置搜索词后抓真实屏幕
+        // 验证曲库搜索：设置搜索词后抓图。列表与面板都是自绘，用 DrawToBitmap 就够，
+        // 也不受这个环境里浏览器抢前台影响。
         if (args.Length >= 3 && args[0] == "--shot-search")
         {
-            RunScreenshot(args[2], realScreen: true, search: args[1]);
+            RunScreenshot(args[2], realScreen: false, search: args[1]);
             return;
         }
 
@@ -70,13 +71,6 @@ internal static class Program
         if (args.Length >= 1 && args[0] == "--drag-test")
         {
             RunDragTest();
-            return;
-        }
-
-        // 测曲库重画一帧要多久：拖动滚动条跟不跟手看这个数
-        if (args.Length >= 1 && args[0] == "--scroll-bench")
-        {
-            RunScrollBench();
             return;
         }
 
@@ -219,8 +213,6 @@ internal static class Program
         Application.Run(form);
     }
 
-    /// <summary>开发期核对界面布局：把主窗体存成 PNG 后退出。</summary>
-    /// <summary>
     /// 开发期核对拖动：向自绘滚动条发真实的按下 / 移动 / 抬起消息，
     /// 逐步检查列表首行是否已经跟上滚动条，并记录整段耗时。
     /// </summary>
@@ -279,38 +271,6 @@ internal static class Program
 
     private static IntPtr MakeLParam(int x, int y) => (IntPtr)((y << 16) | (x & 0xFFFF));
 
-    /// <summary>开发期性能测量：连续改首行并强制同步重画，算出每帧耗时。</summary>
-    private static void RunScrollBench()
-    {
-        var form = new MainForm();
-        form.Shown += (_, _) =>
-        {
-            var settle = new System.Windows.Forms.Timer { Interval = 1200 };
-            settle.Tick += (_, _) =>
-            {
-                settle.Stop();
-                var step = 7;   // 模拟拖动时一次跳多行
-                var count = 40;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                for (var i = 0; i < count; i++)
-                {
-                    form.SetLibraryTopIndex(i * step % 400);
-                    if (Environment.GetEnvironmentVariable("BENCH_UPDATE") == "1") form.RefreshList();
-                }
-                watch.Stop();
-                var perDraw = MainForm.DrawCalls == 0 ? 0 :
-                    MainForm.DrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / MainForm.DrawCalls;
-                Console.WriteLine($"重画 {count} 帧，总耗时 {watch.ElapsedMilliseconds} ms，" +
-                                  $"平均 {watch.ElapsedMilliseconds / (double)count:0.0} ms/帧；" +
-                                  $"DrawItem {MainForm.DrawCalls} 次，每次 {perDraw:0.00} ms，" +
-                                  $"每帧 {MainForm.DrawCalls / (double)count:0.0} 行");
-                form.Close();
-            };
-            settle.Start();
-        };
-        Application.Run(form);
-    }
-
     /// <summary>开发期核对曲库滚动：滚动前后各抓一次真实屏幕，人眼对比行背景是否错位。</summary>
     private static void RunScrollShot(string dir)
     {
@@ -323,16 +283,16 @@ internal static class Program
             {
                 settle.Stop();
                 Directory.CreateDirectory(dir);
-                form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_before.png"));
+                // 曲库列表是自绘控件，DrawToBitmap 能忠实反映 OnPaint，
+                // 比抓屏可靠（这个环境里浏览器经常抢前台，抓屏会抓到浏览器）
+                form.CaptureTo(System.IO.Path.Combine(dir, "scroll_before.png"));
                 form.SetLibraryTopIndex(14);
-                // 滚动后立刻抓一张，能看出重画前的瞬时画面
-                form.Refresh();
-                form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_immediate.png"));
+                form.CaptureTo(System.IO.Path.Combine(dir, "scroll_immediate.png"));
                 var after = new System.Windows.Forms.Timer { Interval = 700 };
                 after.Tick += (_, _) =>
                 {
                     after.Stop();
-                    form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_after.png"));
+                    form.CaptureTo(System.IO.Path.Combine(dir, "scroll_after.png"));
                     form.Close();
                 };
                 after.Start();
@@ -342,6 +302,11 @@ internal static class Program
         Application.Run(form);
     }
 
+    /// <summary>
+    /// 开发期核对界面布局：把主窗体存成 PNG 后退出。
+    /// realScreen=true 走 GDI 抓屏，能反映原生控件的实际绘制与遮挡；
+    /// false 走 DrawToBitmap，按控件顺序重绘，保存速度快但看不出遮挡。
+    /// </summary>
     private static void RunScreenshot(string path, bool realScreen, string? search = null,
         bool favoritesOnly = false, int? width = null, int? height = null)
     {

@@ -1,7 +1,9 @@
+using System.Drawing;
 using System.Text;
 using NAudio.Wave;
 using DeltaHarmonica.Audio;
 using DeltaHarmonica.Core;
+using DeltaHarmonica.UI;
 
 namespace CoreTests;
 
@@ -58,6 +60,7 @@ internal static class Program
         TestInputPlan();
         TestSliderRow();
         TestDarkScrollBar();
+        TestBackground();
         TestLibrary();
         TestFavorites();
         TestRenderSong(textScore);
@@ -388,6 +391,97 @@ internal static class Program
         // 可见行数占满时不应出现"1 行也要滚"的假溢出
         var (_, hOne) = DeltaHarmonica.UI.DarkScrollBar.ThumbGeometry(track, 1, 13, 0);
         Check(hOne == 0, "只有 1 条目时不画滑块", hOne.ToString());
+    }
+
+    // ── 7.10 背景布局、取色与预览交互 ───────────────────────────
+    // 回归防护：竖版背景图铺进横窗口时，最容易出现"为了填满而横向拉宽"。
+    // 这里守住三件事：主图比例不变、缩放只改大小不改比例、拖动只改位置；
+    // 取色必须能从白底图里分出主色与副色。
+    private static void TestBackground()
+    {
+        Console.WriteLine("[7.10] 背景布局、取色与预览交互");
+
+        var image = new Size(4095, 2299);   // 与成品内置图一致，顺带覆盖横版背景
+        var viewport = new Size(1260, 800);
+        var rect = DeltaHarmonica.UI.BackgroundLayout.ImageRect(image, viewport, 1f, 0, 0);
+
+        var sourceRatio = image.Width / (float)image.Height;
+        var drawRatio = rect.Width / rect.Height;
+        Check(Math.Abs(sourceRatio - drawRatio) < 0.002f, "主图保持原始宽高比", $"{drawRatio:0.###}");
+        Check(rect.Width >= viewport.Width - 1 && rect.Height >= viewport.Height - 1,
+            "默认铺满整个窗口，不是只占中间", $"{rect.Width:0.#}×{rect.Height:0.#}");
+        Check(Math.Abs(rect.Left + rect.Width / 2 - viewport.Width / 2f) < 1, "主图水平居中",
+            (rect.Left + rect.Width / 2).ToString("0.#"));
+
+        var zoomed = DeltaHarmonica.UI.BackgroundLayout.ImageRect(image, viewport, 2f, 0, 0);
+        Check(Math.Abs(zoomed.Width - rect.Width * 2) < 2, "缩放 2× 只放大宽高，不改比例",
+            zoomed.Width.ToString("0.#"));
+        Check(Math.Abs(zoomed.Width / zoomed.Height - sourceRatio) < 0.002f, "放大后比例仍不变");
+
+        // 出厂取景：新装用户或点「恢复默认」后看到的画面，必须铺满且不拉伸
+        var factory = DeltaHarmonica.UI.BackgroundLayout.ImageRect(image, viewport,
+            DeltaHarmonica.UI.BackgroundSettings.FactoryZoom,
+            DeltaHarmonica.UI.BackgroundSettings.FactoryOffsetX,
+            DeltaHarmonica.UI.BackgroundSettings.FactoryOffsetY);
+        Check(factory.Width >= viewport.Width - 1 && factory.Height >= viewport.Height - 1,
+            "出厂取景铺满窗口", $"{factory.Width:0.#}×{factory.Height:0.#}");
+        Check(Math.Abs(factory.Width / factory.Height - sourceRatio) < 0.002f, "出厂取景不改变比例");
+
+        var moved = DeltaHarmonica.UI.BackgroundLayout.ImageRect(image, viewport, 1f, 0.1f, 0);
+        Check(Math.Abs((moved.Left + moved.Width / 2) - (rect.Left + rect.Width / 2) - 126) < 1,
+            "偏移 0.1 等于视口宽度的 10%", (moved.Left - rect.Left).ToString("0.#"));
+
+        var settings = new DeltaHarmonica.UI.BackgroundSettings
+        {
+            Zoom = 9f,
+            OffsetX = 8f,
+            OffsetY = -8f,
+            Blur = 99,
+            Dim = -5,
+        };
+        settings.Normalize();
+        Check(settings.Zoom <= DeltaHarmonica.UI.BackgroundLayout.MaxZoom, "缩放上限被夹住", settings.Zoom.ToString());
+        Check(Math.Abs(settings.OffsetX) <= 1.5f && Math.Abs(settings.OffsetY) <= 1.5f, "拖动偏移被夹住");
+        Check(settings.Blur <= 40 && settings.Dim >= 0, "模糊/暗度被夹到合法范围");
+
+        // 白底图：左侧 3/4 青绿，右侧 1/4 紫色，主色应偏青绿，副色应偏紫
+        using var bmp = new Bitmap(64, 64);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            using var teal = new SolidBrush(Color.FromArgb(24, 138, 150));
+            using var purple = new SolidBrush(Color.FromArgb(122, 72, 158));
+            g.FillRectangle(teal, 0, 0, 48, 64);
+            g.FillRectangle(purple, 48, 0, 16, 64);
+        }
+
+        var palette = DeltaHarmonica.UI.BackgroundPalette.Extract(bmp);
+        Check(palette.Dominant.G > palette.Dominant.R && palette.Dominant.B > palette.Dominant.R,
+            "主色识别为青绿色", palette.Dominant.ToString());
+        Check(palette.Secondary.B > palette.Secondary.R, "副色识别为紫色", palette.Secondary.ToString());
+
+        using var art = new DeltaHarmonica.UI.BackgroundArt(bmp, new DeltaHarmonica.UI.BackgroundSettings());
+        using var preview = new DeltaHarmonica.UI.BackgroundPreview
+        {
+            Width = 600,
+            Height = 400,
+            Art = art,
+        };
+
+        preview.ZoomAt(new Point(300, 200), 1.2f);
+        Check(art.Settings.Zoom > 1.0f, "滚轮缩放更新 zoom", art.Settings.Zoom.ToString("0.###"));
+
+        var beforeX = art.Settings.OffsetX;
+        preview.DragBy(60, 0);
+        Check(art.Settings.OffsetX > beforeX, "拖动改变水平位置", art.Settings.OffsetX.ToString("0.###"));
+
+        var beforeY = art.Settings.OffsetY;
+        preview.DragBy(0, -40);
+        Check(art.Settings.OffsetY < beforeY, "拖动改变垂直位置", art.Settings.OffsetY.ToString("0.###"));
+
+        var frame = art.GetFrame(new Size(640, 480));
+        Check(frame.Width == 640 && frame.Height == 480, "背景帧尺寸与视口一致");
+        Check(frame.GetPixel(4, 4).A > 200, "未覆盖区域不是透明空洞");
     }
 
     // ── 7.6 音量滑块控件 ───────────────────────────────────────

@@ -4,6 +4,9 @@ obj/
 dist/
 publish/
 
+# 本地默认背景图，不随公开仓库分发
+src/DeltaHarmonica/background.jpg
+
 # IDE
 *.user
 *.suo

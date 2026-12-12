@@ -10,7 +10,7 @@
     <RootNamespace>DeltaHarmonica</RootNamespace>
     <Product>TO系列-三角洲口琴播放器</Product>
     <AssemblyTitle>TO系列-三角洲口琴播放器</AssemblyTitle>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <None Include="scores\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 默认背景图随成品目录分发，不提交公开仓库；没有这张图时程序保持纯色界面 -->
+    <None Update="background.jpg" CopyToOutputDirectory="PreserveNewest" Condition="Exists('background.jpg')" />
   </ItemGroup>
 
 </Project>

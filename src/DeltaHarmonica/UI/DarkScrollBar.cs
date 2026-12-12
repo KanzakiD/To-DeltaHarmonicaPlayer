@@ -18,9 +18,9 @@ public sealed class DarkScrollBar : Control
     private const int ThumbInset = 2;
 
     private static readonly Color TrackColor = Theme.Bg;
-    private static readonly Color ThumbColor = Color.FromArgb(52, 66, 78);
-    private static readonly Color ThumbHoverColor = Color.FromArgb(74, 90, 104);
-    private static readonly Color ThumbDragColor = Color.FromArgb(96, 114, 130);
+    private static readonly Color ThumbColor = Color.FromArgb(60, 63, 68);
+    private static readonly Color ThumbHoverColor = Color.FromArgb(78, 82, 88);
+    private static readonly Color ThumbDragColor = Color.FromArgb(98, 102, 110);
 
     private int _total;
     private int _visible = 1;

@@ -39,7 +39,7 @@ public sealed class MidiTrackDialog : Form
         {
             Location = new Point(16, 56),
             Size = new Size(528, 268),
-            BackColor = Color.FromArgb(18, 23, 29),
+            BackColor = Color.FromArgb(24, 25, 27),
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             Font = Theme.Mono(9),
@@ -134,5 +134,11 @@ public sealed class MidiTrackDialog : Form
         Controls.AddRange([head, _list, lblBpm, _numBpm, lblTr, _numTranspose, _lblInfo, ok, cancel]);
         AcceptButton = ok;
         CancelButton = cancel;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DarkTitleBar.Apply(this);
     }
 }

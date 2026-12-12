@@ -4,12 +4,12 @@ namespace DeltaHarmonica.UI;
 
 internal static class Theme
 {
-    public static readonly Color Bg = Color.FromArgb(14, 18, 22);
-    public static readonly Color Panel = Color.FromArgb(22, 28, 34);
-    public static readonly Color PanelAlt = Color.FromArgb(29, 37, 44);
-    public static readonly Color Border = Color.FromArgb(45, 57, 68);
-    public static readonly Color Text = Color.FromArgb(230, 237, 243);
-    public static readonly Color TextDim = Color.FromArgb(138, 153, 168);
+    public static readonly Color Bg = Color.FromArgb(16, 17, 19);
+    public static readonly Color Panel = Color.FromArgb(25, 26, 28);
+    public static readonly Color PanelAlt = Color.FromArgb(32, 33, 36);
+    public static readonly Color Border = Color.FromArgb(52, 54, 58);
+    public static readonly Color Text = Color.FromArgb(232, 233, 235);
+    public static readonly Color TextDim = Color.FromArgb(142, 145, 150);
     public static readonly Color Accent = Color.FromArgb(198, 242, 78);
     public static readonly Color AccentDark = Color.FromArgb(110, 138, 46);
     public static readonly Color Warn = Color.FromArgb(255, 176, 32);

@@ -8,6 +8,9 @@ internal static class Program
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -24,6 +27,14 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--shot-real")
         {
             RunScreenshot(args[1], realScreen: true);
+            return;
+        }
+
+        // 验证最小窗口尺寸下的布局
+        if (args.Length >= 4 && args[0] == "--shot-real-size" &&
+            int.TryParse(args[1], out var shotWidth) && int.TryParse(args[2], out var shotHeight))
+        {
+            RunScreenshot(args[3], realScreen: true, width: shotWidth, height: shotHeight);
             return;
         }
 
@@ -45,6 +56,20 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--shot-fav")
         {
             RunScreenshot(args[1], realScreen: true, favoritesOnly: true);
+            return;
+        }
+
+        // 验证背景设置对话框：直接打开并抓真实屏幕
+        if (args.Length >= 2 && args[0] == "--shot-bg-settings")
+        {
+            RunBackgroundSettingsShot(args[1], args.Skip(2).ToArray());
+            return;
+        }
+
+        // 验证预览的拖动与滚轮缩放真的生效
+        if (args.Length >= 1 && args[0] == "--bg-test")
+        {
+            RunBackgroundInteractionTest();
             return;
         }
 
@@ -75,10 +100,115 @@ internal static class Program
         Application.Run(form);
     }
 
+    /// <summary>
+    /// 开发期自测：向预览控件发真实鼠标消息，确认拖动改位置、滚轮改缩放。
+    /// 不直接改 settings —— 那样测不出消息处理有没有接上。
+    /// </summary>
+    private static void RunBackgroundInteractionTest()
+    {
+        var form = new Form
+        {
+            Text = "背景交互自测",
+            ClientSize = new Size(640, 480),
+            StartPosition = FormStartPosition.CenterScreen,
+        };
+        var settings = new UI.BackgroundSettings();
+        var bmp = new Bitmap(400, 600);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.FromArgb(24, 138, 150));
+            using var brush = new SolidBrush(Color.FromArgb(122, 72, 158));
+            g.FillRectangle(brush, 300, 0, 100, 600);
+        }
+        var art = new UI.BackgroundArt(bmp, settings);
+        var preview = new UI.BackgroundPreview { Dock = DockStyle.Fill, Art = art };
+        form.Controls.Add(preview);
+
+        form.Shown += (_, _) =>
+        {
+            var exit = 0;
+            void Check(bool ok, string name)
+            {
+                Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+                if (!ok) exit = 1;
+            }
+
+            SendMessage(preview.Handle, 0x0201, (IntPtr)1, MakeLParam(200, 200));   // LBUTTONDOWN
+            SendMessage(preview.Handle, 0x0200, (IntPtr)1, MakeLParam(260, 240));   // MOUSEMOVE
+            SendMessage(preview.Handle, 0x0202, IntPtr.Zero, MakeLParam(260, 240)); // LBUTTONUP
+            Check(settings.OffsetX > 0.05f, $"拖动后水平位置变化：{settings.OffsetX:0.###}");
+            Check(settings.OffsetY > 0.05f, $"拖动后垂直位置变化：{settings.OffsetY:0.###}");
+
+            var beforeZoom = settings.Zoom;
+            var screen = preview.PointToScreen(new Point(320, 240));
+            var wheel = (IntPtr)((120 & 0xFFFF) << 16);
+            SendMessage(preview.Handle, 0x020A, wheel, MakeLParam(screen.X, screen.Y)); // MOUSEWHEEL
+            Check(settings.Zoom > beforeZoom, $"滚轮放大：{beforeZoom:0.###} → {settings.Zoom:0.###}");
+            Check(Math.Abs(settings.Zoom / beforeZoom - 1.1f) < 0.02f, "滚轮步进约 10%");
+
+            form.Close();
+            Environment.ExitCode = exit;
+        };
+
+        Application.Run(form);
+        bmp.Dispose();
+        art.Dispose();
+    }
+
+    private static IntPtr MakeLParam(int x, int y) => (IntPtr)((y << 16) | (x & 0xFFFF));
+
+    /// <summary>开发期核对背景设置对话框：打开后抓真实屏幕。可传 zoom offx offy 预览指定位置。</summary>
+    private static void RunBackgroundSettingsShot(string path, string[] state)
+    {
+        var settings = UI.BackgroundSettings.Load();
+        if (state.Length >= 3 &&
+            float.TryParse(state[0], out var zoom) &&
+            float.TryParse(state[1], out var offX) &&
+            float.TryParse(state[2], out var offY))
+        {
+            settings.Zoom = zoom;
+            settings.OffsetX = offX;
+            settings.OffsetY = offY;
+            settings.Normalize();
+        }
+        var art = UI.BackgroundArt.TryLoad(settings.ResolveImagePath(), settings);
+        var form = new UI.BackgroundSettingsDialog(art, settings);
+        form.Shown += (_, _) =>
+        {
+            SetForegroundWindow(form.Handle);
+            var timer = new System.Windows.Forms.Timer { Interval = 1200 };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                try
+                {
+                    var rect = form.Bounds;
+                    using var bitmap = new Bitmap(rect.Width, rect.Height);
+                    using (var g = Graphics.FromImage(bitmap))
+                    {
+                        g.CopyFromScreen(rect.Location, Point.Empty, rect.Size);
+                    }
+                    bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                finally
+                {
+                    form.Close();
+                }
+            };
+            timer.Start();
+        };
+        Application.Run(form);
+    }
+
     /// <summary>开发期核对界面布局：把主窗体存成 PNG 后退出。</summary>
-    private static void RunScreenshot(string path, bool realScreen, string? search = null, bool favoritesOnly = false)
+    private static void RunScreenshot(string path, bool realScreen, string? search = null,
+        bool favoritesOnly = false, int? width = null, int? height = null)
     {
         var form = new MainForm();
+        if (width is > 0 && height is > 0)
+        {
+            form.ClientSize = new Size(width.Value, height.Value);
+        }
         form.Shown += (_, _) =>
         {
             if (realScreen)

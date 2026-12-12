@@ -65,7 +65,7 @@ public sealed class NoteStrip : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Theme.Bg);
+        Backdrop.Paint(g, this, Theme.Bg, 105);
 
         var width = Width;
         var height = Height;
@@ -78,10 +78,10 @@ public sealed class NoteStrip : Control
         var pxPerMs = _zoom / 1000.0;
         var visibleMs = plotW / pxPerMs;
 
-        using var rowBrush = new SolidBrush(Color.FromArgb(20, 26, 32));
-        using var cLine = new Pen(Color.FromArgb(46, 58, 70));
-        using var beatPen = new Pen(Color.FromArgb(30, 38, 46));
-        using var barPen = new Pen(Color.FromArgb(40, 50, 62));
+        using var rowBrush = new SolidBrush(Color.FromArgb(96, 24, 25, 27));
+        using var cLine = new Pen(Color.FromArgb(48, 50, 54));
+        using var beatPen = new Pen(Color.FromArgb(34, 36, 39));
+        using var barPen = new Pen(Color.FromArgb(44, 46, 50));
 
         // 行底纹：黑键行更暗，C 行画分隔线
         for (var i = 0; i < rows; i++)
@@ -121,8 +121,8 @@ public sealed class NoteStrip : Control
         }
 
         // 音符
-        using var edgePen = new Pen(Color.FromArgb(10, 14, 18), 1);
-        using var labelBrush = new SolidBrush(Color.FromArgb(16, 20, 24));
+        using var edgePen = new Pen(Color.FromArgb(16, 17, 19), 1);
+        using var labelBrush = new SolidBrush(Color.FromArgb(20, 21, 23));
         using var keyFont = Theme.Font(7.5f, FontStyle.Bold);
         var currentIndex = Timeline.IndexAt(_notes, _positionMs);
 

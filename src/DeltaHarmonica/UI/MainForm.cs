@@ -38,6 +38,8 @@ public sealed class MainForm : Form
     private bool _previewing;
     private bool _paused;
     private string _scoresRoot = "";
+    private BackgroundSettings _appearance = new();
+    private BackgroundArt? _background;
 
     private NoScrollListBox _songList = null!;
     private NoteStrip _strip = null!;
@@ -67,6 +69,14 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Theme.InitFonts();
+        _appearance = BackgroundSettings.Load();
+        _background = BackgroundArt.TryLoad(_appearance.ResolveImagePath(), _appearance);
+        Backdrop.SetArt(_background, this);
+        Backdrop.Changed += (_, _) =>
+        {
+            if (!IsDisposed) Invalidate(true);
+        };
+
         Text = "TO系列-三角洲口琴播放器";
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
@@ -76,8 +86,10 @@ public sealed class MainForm : Form
         MinimumSize = new Size(980, 620);
         AutoScaleMode = AutoScaleMode.Dpi;
         KeyPreview = true;
+        DoubleBuffered = true;
 
         BuildUi();
+        ApplyPaletteToPanels();
         ApplySynthSettings();   // 让滑块初值和合成参数保持一致，避免"界面看着 30、实际还在用旧值"
 
         _scoresRoot = ResolveScoresRoot();
@@ -125,7 +137,19 @@ public sealed class MainForm : Form
             _timer.Stop();
             _game.Stop();
             _audio.Dispose();
+            Backdrop.SetArt(null, this);
         };
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        Backdrop.Paint(e.Graphics, this, Theme.Bg);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DarkTitleBar.Apply(this);
     }
 
     // ────────────────────────────── UI ──────────────────────────────
@@ -145,7 +169,14 @@ public sealed class MainForm : Form
 
     private Panel BuildTopBar()
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Theme.Panel, Padding = new Padding(16, 0, 16, 0) };
+        var panel = new GlassPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 58,
+            Tint = Theme.Panel,
+            TintAlpha = 198,
+            Padding = new Padding(16, 0, 16, 0),
+        };
 
         var title = new Label
         {
@@ -183,11 +214,12 @@ public sealed class MainForm : Form
 
     private Panel BuildLeftPanel()
     {
-        var panel = new Panel
+        var panel = new GlassPanel
         {
             Dock = DockStyle.Left,
             Width = 306,
-            BackColor = Theme.Panel,
+            Tint = Theme.Panel,
+            TintAlpha = 180,
             Padding = new Padding(12, 8, 12, 10),
         };
 
@@ -227,7 +259,7 @@ public sealed class MainForm : Form
         _chipFav.Font = Theme.Font(8.5f, FontStyle.Bold);
         _chipFav.Click += (_, _) => SetFavoritesOnly(true);
 
-        var chipGap = new Panel { Dock = DockStyle.Right, Width = 4, BackColor = Theme.Bg };
+        var chipGap = new TransparentPanel { Dock = DockStyle.Right, Width = 4 };
 
         _chipAll = MakeButton("全部", 0, 0, 48, 26);
         _chipAll.Dock = DockStyle.Right;
@@ -237,16 +269,16 @@ public sealed class MainForm : Form
         // 未选中的格子必须有描边，否则深色底和面板同色，只剩悬空的文字，看不出可以点
         foreach (var chip in new[] { _chipAll, _chipFav }) chip.FlatAppearance.BorderSize = 1;
 
-        var searchGap = new Panel { Dock = DockStyle.Right, Width = 4, BackColor = Theme.Bg };
+        var searchGap = new TransparentPanel { Dock = DockStyle.Right, Width = 4 };
 
-        var searchRow = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Theme.Bg };
+        var searchRow = new TransparentPanel { Dock = DockStyle.Top, Height = 26 };
         searchRow.Controls.Add(_search);
         searchRow.Controls.Add(searchGap);
         searchRow.Controls.Add(_chipAll);
         searchRow.Controls.Add(chipGap);
         searchRow.Controls.Add(_chipFav);
 
-        var buttons = new Panel { Dock = DockStyle.Bottom, Height = 88 };
+        var buttons = new TransparentPanel { Dock = DockStyle.Bottom, Height = 88 };
         var btnMidi = MakeButton("导入 MIDI", 0, 4, 130, 34);
         btnMidi.Click += (_, _) => ImportMidi();
         var btnText = MakeButton("导入曲谱", 138, 4, 130, 34);
@@ -260,7 +292,7 @@ public sealed class MainForm : Form
         _songList = new NoScrollListBox
         {
             Dock = DockStyle.Fill,
-            BackColor = Theme.Panel,
+            BackColor = Color.FromArgb(20, 21, 23),
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.None,
             DrawMode = DrawMode.OwnerDrawFixed,
@@ -287,7 +319,7 @@ public sealed class MainForm : Form
             SyncListScroll();
         };
 
-        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel };
+        var listHost = new TransparentPanel { Dock = DockStyle.Fill };
         listHost.Controls.Add(_songList);
         listHost.Controls.Add(_listScroll);
 
@@ -303,9 +335,22 @@ public sealed class MainForm : Form
 
     private Panel BuildCenter()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(0) };
+        var panel = new GlassPanel
+        {
+            Dock = DockStyle.Fill,
+            Tint = Theme.Bg,
+            TintAlpha = 0,
+            Padding = new Padding(0),
+        };
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 84, BackColor = Theme.Bg, Padding = new Padding(16, 8, 16, 0) };
+        var header = new GlassPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 84,
+            Tint = Theme.Bg,
+            TintAlpha = 100,
+            Padding = new Padding(16, 8, 16, 0),
+        };
         _lblTitle = new Label
         {
             Text = "未载入曲谱",
@@ -352,8 +397,8 @@ public sealed class MainForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            BackColor = Color.FromArgb(16, 20, 25),
-            ForeColor = Color.FromArgb(146, 164, 178),
+            BackColor = Color.FromArgb(20, 21, 23),
+            ForeColor = Color.FromArgb(150, 154, 160),
             BorderStyle = BorderStyle.None,
             Font = Theme.Mono(8.5f),
         };
@@ -367,7 +412,14 @@ public sealed class MainForm : Form
 
     private Panel BuildTransport()
     {
-        var panel = new Panel { Dock = DockStyle.Bottom, Height = 104, BackColor = Theme.Panel, Padding = new Padding(16, 8, 16, 8) };
+        var panel = new GlassPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 104,
+            Tint = Theme.Panel,
+            TintAlpha = 198,
+            Padding = new Padding(16, 8, 16, 8),
+        };
 
         _btnPlay = MakeButton("▶ 试听", 0, 6, 108, 36, primary: true);
         _btnPlay.Click += (_, _) => TogglePreview();
@@ -469,9 +521,16 @@ public sealed class MainForm : Form
 
     private Panel BuildRightPanel()
     {
-        var panel = new Panel { Dock = DockStyle.Right, Width = 344, BackColor = Theme.Panel, Padding = new Padding(14, 8, 14, 10) };
+        var panel = new GlassPanel
+        {
+            Dock = DockStyle.Right,
+            Width = 344,
+            Tint = Theme.Panel,
+            TintAlpha = 180,
+            Padding = new Padding(14, 8, 14, 10),
+        };
 
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel, AutoScroll = true };
+        var body = new TransparentPanel { Dock = DockStyle.Fill, AutoScroll = true };
 
         // ── 演奏 ──
         body.Controls.Add(SectionLabel("游戏内演奏", 0, 4));
@@ -557,6 +616,14 @@ public sealed class MainForm : Form
         };
         body.Controls.Add(_keymap);
 
+        // ── 外观 ──
+        body.Controls.Add(SectionLabel("外观（背景）", 0, 486));
+        var btnBackground = MakeButton("背景设置…", 0, 510, 150, 30);
+        btnBackground.Click += (_, _) => OpenBackgroundSettings();
+        var btnBackgroundDefault = MakeButton("恢复默认", 158, 510, 154, 30);
+        btnBackgroundDefault.Click += (_, _) => ResetBackground();
+        body.Controls.AddRange([btnBackground, btnBackgroundDefault]);
+
         panel.Controls.Add(body);
         return panel;
     }
@@ -611,9 +678,62 @@ public sealed class MainForm : Form
             Cursor = Cursors.Hand,
         };
         button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(214, 250, 118) : Color.FromArgb(40, 50, 60);
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(214, 250, 118) : Color.FromArgb(44, 46, 50);
         button.FlatAppearance.MouseDownBackColor = primary ? Theme.AccentDark : Theme.Border;
         return button;
+    }
+
+    private void OpenBackgroundSettings()
+    {
+        using var dialog = new BackgroundSettingsDialog(_background, _appearance.Clone());
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        _appearance = dialog.Settings;
+        _appearance.Save();
+        ApplyBackgroundSettings();
+    }
+
+    private void ResetBackground()
+    {
+        _appearance = new BackgroundSettings();
+        _appearance.Save();
+        ApplyBackgroundSettings();
+    }
+
+    private void ApplyBackgroundSettings()
+    {
+        _background = BackgroundArt.TryLoad(_appearance.ResolveImagePath(), _appearance);
+        Backdrop.SetArt(_background, this);
+        ApplyPaletteToPanels();
+        Invalidate(true);
+        AppendLog(_background is null
+            ? "背景：未找到可用图片，保持纯色"
+            : $"背景：主色 {ColorTranslator.ToHtml(Backdrop.Palette.Dominant)}，缩放 {_appearance.Zoom:P0}，暗度 {_appearance.Dim}%");
+    }
+
+    /// <summary>把背景主色混进玻璃面板，换图后整窗色调跟着变，但文字和功能色不动。</summary>
+    private void ApplyPaletteToPanels()
+    {
+        var tint = Backdrop.Palette.PanelTint;
+        foreach (var control in Descendants(this))
+        {
+            if (control is GlassPanel panel && panel.TintAlpha > 0) panel.Tint = tint;
+        }
+    }
+
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        var stack = new Stack<Control>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            foreach (Control child in current.Controls)
+            {
+                yield return child;
+                stack.Push(child);
+            }
+        }
     }
 
     private void SongList_DrawItem(object? sender, DrawItemEventArgs e)
@@ -621,19 +741,21 @@ public sealed class MainForm : Form
         if (e.Index < 0 || e.Index >= _items.Count) return;
         var item = _items[e.Index];
         var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-        using (var bg = new SolidBrush(selected ? Color.FromArgb(38, 48, 58) : Theme.Panel))
-        {
-            e.Graphics.FillRectangle(bg, e.Bounds);
-        }
+        // 列表行也画背景帧，整窗背景才能透到左栏，而不是只在中间露一块
+        Backdrop.Paint(e.Graphics, _songList, Theme.Panel, selected ? 170 : 160, e.Bounds);
         if (selected)
         {
+            using (var bg = new SolidBrush(Color.FromArgb(72, 44, 46, 50)))
+            {
+                e.Graphics.FillRectangle(bg, e.Bounds);
+            }
             using var bar = new SolidBrush(Theme.Accent);
             e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 4, 3, e.Bounds.Height - 8);
         }
 
         using var titleFont = Theme.Font(9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
         using var bodyFont = Theme.Font(8f);
-        using var titleBrush = new SolidBrush(selected ? Theme.Text : Color.FromArgb(206, 218, 228));
+        using var titleBrush = new SolidBrush(selected ? Theme.Text : Color.FromArgb(208, 210, 214));
         using var bodyBrush = new SolidBrush(Theme.TextDim);
 
         // 右侧留出星标的位置，标题不压上去
@@ -650,7 +772,7 @@ public sealed class MainForm : Form
         {
             var fav = _favorites.Contains(item.Title);
             using var starFont = Theme.Font(14f);
-            using var starBrush = new SolidBrush(fav ? Theme.Warn : Color.FromArgb(96, 112, 126));
+            using var starBrush = new SolidBrush(fav ? Theme.Warn : Color.FromArgb(100, 104, 110));
             // 行高 42，星标占满整行高度并居中；14pt 的星形约 20px，肉眼一眼能分辨实心与空心
             var starRect = new Rectangle(e.Bounds.Right - FavStarWidth - 2, e.Bounds.Y + 2, FavStarWidth, e.Bounds.Height - 4);
             using var fmt = new StringFormat
@@ -724,7 +846,7 @@ public sealed class MainForm : Form
         chip.FlatAppearance.BorderColor = selected ? Theme.Accent : Theme.Border;
         chip.FlatAppearance.MouseOverBackColor = selected
             ? Color.FromArgb(214, 250, 118)
-            : Color.FromArgb(45, 57, 68);
+            : Color.FromArgb(52, 54, 58);
         chip.FlatAppearance.MouseDownBackColor = selected ? Theme.AccentDark : Theme.Border;
     }
 

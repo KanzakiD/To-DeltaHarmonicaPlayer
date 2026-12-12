@@ -42,14 +42,26 @@ public sealed class SliderRow : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Caption { get; set; } = string.Empty;
 
-    /// <summary>0..100。</summary>
+    /// <summary>最小值，默认 0。背景设置的缩放需要 50–300。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int Minimum { get; set; }
+
+    /// <summary>最大值，默认 100。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int Maximum { get; set; } = 100;
+
+    /// <summary>右侧数值后缀，例如 % 或 px。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Suffix { get; set; } = string.Empty;
+
+    /// <summary>左侧名称与数值之间的实际取值范围。</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int Value
     {
         get => _value;
         set
         {
-            var v = Math.Clamp(value, 0, 100);
+            var v = Math.Clamp(value, Minimum, Math.Max(Minimum, Maximum));
             if (v == _value)
             {
                 Invalidate();
@@ -67,7 +79,7 @@ public sealed class SliderRow : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(BackColor);
+        Backdrop.Paint(g, this, BackColor, 40);
 
         var cy = Height / 2;
 
@@ -89,7 +101,8 @@ public sealed class SliderRow : Control
         }
 
         // 已填充段
-        var ratio = _value / 100.0;
+        var span = Math.Max(1, Maximum - Minimum);
+        var ratio = Math.Clamp((_value - Minimum) / (double)span, 0, 1);
         var thumbX = left + (int)Math.Round(ratio * width);
         var filled = thumbX - left;
         if (filled > 0)
@@ -114,7 +127,7 @@ public sealed class SliderRow : Control
         using (var font = Theme.Mono(8.5f))
         using (var brush = new SolidBrush(Theme.Text))
         {
-            var text = _value.ToString();
+            var text = _value + Suffix;
             var size = g.MeasureString(text, font);
             g.DrawString(text, font, brush, Width - size.Width, (Height - size.Height) / 2);
         }
@@ -122,9 +135,9 @@ public sealed class SliderRow : Control
 
     private void SetFromMouse(int x)
     {
-        var width = TrackRight - TrackLeft;
+        var width = Math.Max(1, TrackRight - TrackLeft);
         var ratio = Math.Clamp((x - TrackLeft) / (double)width, 0, 1);
-        Value = (int)Math.Round(ratio * 100);
+        Value = (int)Math.Round(Minimum + ratio * (Maximum - Minimum));
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

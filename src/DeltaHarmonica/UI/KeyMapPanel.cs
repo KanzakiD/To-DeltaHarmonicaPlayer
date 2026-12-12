@@ -34,7 +34,7 @@ public sealed class KeyMapPanel : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Theme.Panel);
+        Backdrop.Paint(g, this, Theme.Panel, 88);
 
         using var headFont = Theme.Font(8, FontStyle.Bold);
         using var cellFont = Theme.Mono(8, FontStyle.Bold);
@@ -80,12 +80,12 @@ public sealed class KeyMapPanel : Control
 
                 using var fill = new SolidBrush(isActive
                     ? Theme.Accent
-                    : playable ? Color.FromArgb(36, 46, 56) : Color.FromArgb(24, 28, 33));
+                    : playable ? Color.FromArgb(38, 39, 42) : Color.FromArgb(26, 27, 29));
                 g.FillRectangle(fill, rect);
 
                 if (!playable)
                 {
-                    using var dim = new SolidBrush(Color.FromArgb(70, 80, 90));
+                    using var dim = new SolidBrush(Color.FromArgb(80, 82, 86));
                     var size = g.MeasureString("—", cellFont);
                     g.DrawString("—", cellFont, dim, rect.X + (rect.Width - size.Width) / 2, rect.Y + 1);
                     continue;

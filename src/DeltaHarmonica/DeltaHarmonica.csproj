@@ -10,7 +10,9 @@
     <RootNamespace>DeltaHarmonica</RootNamespace>
     <Product>TO系列-三角洲口琴播放器</Product>
     <AssemblyTitle>TO系列-三角洲口琴播放器</AssemblyTitle>
-    <Version>0.5.4</Version>
+    <Version>0.6.0</Version>
+    <!-- 程序图标：exe、任务栏、Alt-Tab、桌面快捷方式都取这一个文件 -->
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
@@ -31,6 +33,9 @@
     <None Include="scores\**\*" CopyToOutputDirectory="PreserveNewest" />
     <!-- 默认背景图随成品目录分发，不提交公开仓库；没有这张图时程序保持纯色界面 -->
     <None Update="background.jpg" CopyToOutputDirectory="PreserveNewest" Condition="Exists('background.jpg')" />
+    <!-- 图标与标识图嵌进程序集，单文件发布时不依赖外部资源 -->
+    <EmbeddedResource Include="Resources\app.ico" />
+    <EmbeddedResource Include="Resources\app.png" />
   </ItemGroup>
 
 </Project>

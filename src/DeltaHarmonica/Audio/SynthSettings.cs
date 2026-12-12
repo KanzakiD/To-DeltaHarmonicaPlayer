@@ -12,8 +12,8 @@ public sealed class SynthSettings
     /// <summary>0..1，颤音深度。真实口琴长音会有几个音分的自然颤音。</summary>
     public double Vibrato { get; set; } = 0.35;
 
-    /// <summary>0..1，音量。默认 0.30（界面滑块 30），与滑块初值保持一致。</summary>
-    public double Volume { get; set; } = 0.25;
+    /// <summary>0..1，音量。默认 0.15（界面滑块 15），与滑块初值保持一致。</summary>
+    public double Volume { get; set; } = 0.15;
 
     public SynthSettings Clone() => (SynthSettings)MemberwiseClone();
 }

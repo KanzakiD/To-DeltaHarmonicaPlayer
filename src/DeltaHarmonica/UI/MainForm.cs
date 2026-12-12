@@ -29,6 +29,10 @@ public sealed class MainForm : Form
     private bool _favOnly;
     private const int FavStarWidth = 36;
 
+    // 顶栏标识的位置与尺寸，96 DPI 下的设计值，绘制时按实际 DPI 换算
+    private const int TopBarMarkX = 16;
+    private const int TopBarMarkSize = 36;
+
     // 列表绘制用的共享对象。只读使用，不要 Dispose，也不要改颜色
     private static readonly SolidBrush _brushSelectedRow = new(Color.FromArgb(72, 44, 46, 50));
     private static readonly SolidBrush _brushAccent = new(Theme.Accent);
@@ -89,6 +93,7 @@ public sealed class MainForm : Form
         };
 
         Text = "TO系列-三角洲口琴播放器";
+        Icon = AppIcon.Window;
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         Font = Theme.Font(9);
@@ -101,7 +106,7 @@ public sealed class MainForm : Form
 
         BuildUi();
         ApplyPaletteToPanels();
-        ApplySynthSettings();   // 让滑块初值和合成参数保持一致，避免"界面看着 30、实际还在用旧值"
+        ApplySynthSettings();   // 让滑块初值和合成参数保持一致，避免"界面看着 15、实际还在用旧值"
 
         _scoresRoot = ResolveScoresRoot();
         ReloadLibrary();
@@ -195,7 +200,7 @@ public sealed class MainForm : Form
             Font = Theme.Font(13, FontStyle.Bold),
             ForeColor = Theme.Accent,
             AutoSize = true,
-            Location = new Point(16, 9),
+            Location = new Point(TopBarMarkX + TopBarMarkSize + 10, 9),
         };
         var sub = new Label
         {
@@ -203,7 +208,7 @@ public sealed class MainForm : Form
             Font = Theme.Font(8.5f),
             ForeColor = Theme.TextDim,
             AutoSize = true,
-            Location = new Point(17, 33),
+            Location = new Point(TopBarMarkX + TopBarMarkSize + 11, 33),
         };
 
         _lblState = new Label
@@ -220,6 +225,14 @@ public sealed class MainForm : Form
         panel.Controls.Add(_lblState);
         panel.Controls.Add(title);
         panel.Controls.Add(sub);
+
+        // 标识直接画在玻璃面板上：子控件做透明底会闪，画在旁边一层没有这个问题
+        panel.Paint += (_, e) =>
+        {
+            var size = AppIcon.Scale(e.Graphics, TopBarMarkSize);
+            var x = AppIcon.Scale(e.Graphics, TopBarMarkX);
+            AppIcon.Draw(e.Graphics, new Rectangle(x, (panel.Height - size) / 2, size, size));
+        };
         return panel;
     }
 
@@ -654,7 +667,7 @@ public sealed class MainForm : Form
             Caption = name,
             Location = new Point(0, y),
             Size = new Size(312, 30),
-            Value = index switch { 0 => 25, 1 => 55, 2 => 45, _ => 35 },
+            Value = index switch { 0 => 15, 1 => 55, 2 => 45, _ => 35 },
         };
         row.ValueChanged += (_, _) => ApplySynthSettings();
         parent.Controls.Add(row);

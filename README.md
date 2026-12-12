@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.png" width="88" alt="TO系列-三角洲口琴播放器标识">
+
 # TO系列-三角洲口琴播放器
 
 **《三角洲行动》口琴自动演奏工具**

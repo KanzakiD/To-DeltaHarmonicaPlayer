@@ -27,6 +27,7 @@ public sealed class BackgroundSettingsDialog : Form
         _settings.Normalize();
 
         Text = "背景设置";
+        Icon = AppIcon.Window;
         ClientSize = new Size(1000, 640);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;

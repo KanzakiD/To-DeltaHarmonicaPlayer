@@ -30,6 +30,7 @@ internal static class Theme
                 if (family.Name == "Microsoft YaHei UI")
                 {
                     _family = family.Name;
+                    Cache.Clear();
                     return;
                 }
             }
@@ -39,9 +40,25 @@ internal static class Theme
             // 取系统默认
         }
         _family = "Microsoft YaHei";
+        Cache.Clear();
     }
 
+    private static readonly Dictionary<(int size2, FontStyle style), Font> Cache = new();
+
     public static Font Font(float size, FontStyle style = FontStyle.Regular) => new(_family, size, style, GraphicsUnit.Point);
+
+    /// <summary>
+    /// 共享字体实例，给每帧都要重画很多行的绘制路径用（曲库列表、谱面）。
+    /// 每次 new Font 都会创建 GDI 字体对象，滚动时是明确的热点；这里按字号缓存，调用方不要 Dispose。
+    /// </summary>
+    public static Font UiFont(float size, FontStyle style = FontStyle.Regular)
+    {
+        var key = ((int)Math.Round(size * 100), style);
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+        var font = new Font(_family, size, style, GraphicsUnit.Point);
+        Cache[key] = font;
+        return font;
+    }
 
     public static Font Mono(float size, FontStyle style = FontStyle.Regular)
     {

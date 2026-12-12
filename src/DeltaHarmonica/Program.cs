@@ -66,6 +66,20 @@ internal static class Program
             return;
         }
 
+        // 验证拖动滚动条时列表是否立刻跟随
+        if (args.Length >= 1 && args[0] == "--drag-test")
+        {
+            RunDragTest();
+            return;
+        }
+
+        // 测曲库重画一帧要多久：拖动滚动条跟不跟手看这个数
+        if (args.Length >= 1 && args[0] == "--scroll-bench")
+        {
+            RunScrollBench();
+            return;
+        }
+
         // 验证曲库滚动后行背景是否仍与窗口位置对齐
         if (args.Length >= 2 && args[0] == "--scroll-shot")
         {
@@ -162,8 +176,6 @@ internal static class Program
         art.Dispose();
     }
 
-    private static IntPtr MakeLParam(int x, int y) => (IntPtr)((y << 16) | (x & 0xFFFF));
-
     /// <summary>开发期核对背景设置对话框：打开后抓真实屏幕。可传 zoom offx offy 预览指定位置。</summary>
     private static void RunBackgroundSettingsShot(string path, string[] state)
     {
@@ -208,6 +220,97 @@ internal static class Program
     }
 
     /// <summary>开发期核对界面布局：把主窗体存成 PNG 后退出。</summary>
+    /// <summary>
+    /// 开发期核对拖动：向自绘滚动条发真实的按下 / 移动 / 抬起消息，
+    /// 逐步检查列表首行是否已经跟上滚动条，并记录整段耗时。
+    /// </summary>
+    private static void RunDragTest()
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            var settle = new System.Windows.Forms.Timer { Interval = 1200 };
+            settle.Tick += (_, _) =>
+            {
+                settle.Stop();
+                var bar = form.ListScrollBar;
+                var hwnd = bar.Handle;
+                var width = bar.ClientSize.Width;
+                var height = bar.ClientSize.Height;
+                var x = width / 2;
+
+                SendMessage(hwnd, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, MakeLParam(x, 4));
+                var steps = 60;
+                var worstLag = 0;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (var i = 1; i <= steps; i++)
+                {
+                    var y = height * i / steps;
+                    SendMessage(hwnd, 0x0200 /* WM_MOUSEMOVE */, (IntPtr)1, MakeLParam(x, y));
+                    Application.DoEvents();   // 真实拖动时消息泵是活的，这里也给它机会
+                    // 节流允许列表短暂落后，但不能落下超过一屏，否则拖动就是"没反应"
+                    var lag = Math.Abs(bar.TopIndex - form.LibraryTopIndex);
+                    if (lag > worstLag) worstLag = lag;
+                }
+                watch.Stop();
+                SendMessage(hwnd, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, MakeLParam(x, height - 2));
+
+                // 让节流定时器把最后一帧补上
+                for (var i = 0; i < 25; i++)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                var barTop = bar.TopIndex;
+                var listTop = form.LibraryTopIndex;
+                var visible = Math.Max(1, form.LibraryVisibleRows);
+                Console.WriteLine($"{(worstLag <= visible ? "PASS" : "FAIL")} 拖动中列表最多落后 {worstLag} 行（一屏 {visible} 行）");
+                Console.WriteLine($"{(barTop == listTop ? "PASS" : "FAIL")} 松手后滚动条与列表一致：bar={barTop} list={listTop}");
+                // 60fps 一帧 16.6ms，单步低于这个数拖动就跟得动
+                var perStep = watch.ElapsedMilliseconds / (double)steps;
+                Console.WriteLine($"{(perStep < 16.6 ? "PASS" : "FAIL")} 整段拖动耗时 " +
+                                  $"{watch.ElapsedMilliseconds} ms，平均 {perStep:0.00} ms/步（60fps 预算 16.6）");
+                form.Close();
+            };
+            settle.Start();
+        };
+        Application.Run(form);
+    }
+
+    private static IntPtr MakeLParam(int x, int y) => (IntPtr)((y << 16) | (x & 0xFFFF));
+
+    /// <summary>开发期性能测量：连续改首行并强制同步重画，算出每帧耗时。</summary>
+    private static void RunScrollBench()
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            var settle = new System.Windows.Forms.Timer { Interval = 1200 };
+            settle.Tick += (_, _) =>
+            {
+                settle.Stop();
+                var step = 7;   // 模拟拖动时一次跳多行
+                var count = 40;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (var i = 0; i < count; i++)
+                {
+                    form.SetLibraryTopIndex(i * step % 400);
+                    if (Environment.GetEnvironmentVariable("BENCH_UPDATE") == "1") form.RefreshList();
+                }
+                watch.Stop();
+                var perDraw = MainForm.DrawCalls == 0 ? 0 :
+                    MainForm.DrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / MainForm.DrawCalls;
+                Console.WriteLine($"重画 {count} 帧，总耗时 {watch.ElapsedMilliseconds} ms，" +
+                                  $"平均 {watch.ElapsedMilliseconds / (double)count:0.0} ms/帧；" +
+                                  $"DrawItem {MainForm.DrawCalls} 次，每次 {perDraw:0.00} ms，" +
+                                  $"每帧 {MainForm.DrawCalls / (double)count:0.0} 行");
+                form.Close();
+            };
+            settle.Start();
+        };
+        Application.Run(form);
+    }
+
     /// <summary>开发期核对曲库滚动：滚动前后各抓一次真实屏幕，人眼对比行背景是否错位。</summary>
     private static void RunScrollShot(string dir)
     {

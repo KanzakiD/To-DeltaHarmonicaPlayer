@@ -205,15 +205,48 @@ public sealed class NoScrollListBox : ListBox
     private const int WM_KEYDOWN = 0x0100;
     private const int WM_LBUTTONDOWN = 0x0201;
     private const int WM_LBUTTONDBLCLK = 0x0203;
+    private const int WM_ERASEBKGND = 0x0014;
 
     /// <summary>滚动位置变化（滚轮、键盘、代码设置）后触发，用于让自绘滚动条跟上。</summary>
     public event EventHandler? ScrollChanged;
 
+    /// <summary>
+    /// 滚动停下后延迟重画的计时器。系统滚动本身只是搬移像素，几乎不花时间；
+    /// 每移动一行就整块重画（十几行背景 + 文字）才是拖动跟不上、曲名闪的根源。
+    /// 所以滚动过程中先让系统搬，停手后再重画一次，把背景按窗口坐标归位。
+    /// </summary>
+    private readonly System.Windows.Forms.Timer _repaintDelay = new() { Interval = 90 };
+
     public NoScrollListBox()
     {
-        // 每一行都要画一次背景帧，没缓冲时滚动会明显闪，背景看起来"在变"
         DoubleBuffered = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        _repaintDelay.Tick += (_, _) =>
+        {
+            _repaintDelay.Stop();
+            Invalidate();
+        };
+        Disposed += (_, _) => _repaintDelay.Dispose();
+    }
+
+    /// <summary>滚动过程中推迟整块重画；持续滚动则不断顺延，停手 90ms 后画一次。</summary>
+    private void ScheduleRepaint()
+    {
+        _repaintDelay.Stop();
+        _repaintDelay.Start();
+    }
+
+    private bool _blockErase = true;
+
+    /// <summary>
+    /// 列表项变化后放行一次背景擦除。平时滚动不擦背景：每行都会整块铺上背景帧和文字，
+    /// 擦一遍只是多刷一次底色，反而让滚动发糊。但项数变少（搜索、切收藏）时，
+    /// 下方空白区没有行去覆盖，必须让系统擦一次，否则会残留旧行。
+    /// </summary>
+    public void AllowEraseOnce()
+    {
+        _blockErase = false;
+        Invalidate();
     }
 
     protected override CreateParams CreateParams
@@ -233,6 +266,16 @@ public sealed class NoScrollListBox : ListBox
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == WM_ERASEBKGND)
+        {
+            if (_blockErase)
+            {
+                m.Result = (IntPtr)1;   // 假装擦过了
+                return;
+            }
+            _blockErase = true;
+        }
+
         if (m.Msg == WM_MOUSEWHEEL)
         {
             // wParam 高 16 位是带符号的滚轮增量，正数向上滚
@@ -245,11 +288,11 @@ public sealed class NoScrollListBox : ListBox
 
         base.WndProc(ref m);
 
-        // 键盘、点击选中也会让首行变化。行背景按窗口坐标绘制，
-        // 系统滚动只搬移像素，不重画旧行，背景就会跟着内容一起移动，看起来"背景变了"。
+        // 键盘、点击选中也会让首行变化。系统滚动只搬移像素，行背景按窗口坐标绘制，
+        // 不重画旧行就会跟错位置，所以停手后补一次整块重画。
         if (m.Msg is WM_VSCROLL or WM_KEYDOWN or WM_LBUTTONDOWN or WM_LBUTTONDBLCLK)
         {
-            Invalidate();
+            ScheduleRepaint();
         }
     }
 
@@ -260,7 +303,7 @@ public sealed class NoScrollListBox : ListBox
         var next = Math.Clamp(TopIndex + rows, 0, MaxTopIndex);
         if (next == TopIndex) return;
         TopIndex = next;
-        Invalidate();   // 整块重画，行背景才会回到窗口坐标上
+        ScheduleRepaint();   // 让系统先搬移，停手后再整块重画，行背景才会回到窗口坐标
         ScrollChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -271,6 +314,6 @@ public sealed class NoScrollListBox : ListBox
         var next = Math.Clamp(row, 0, MaxTopIndex);
         if (next == TopIndex) return;
         TopIndex = next;
-        Invalidate();
+        ScheduleRepaint();
     }
 }

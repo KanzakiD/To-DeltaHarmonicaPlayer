@@ -10,7 +10,7 @@
     <RootNamespace>DeltaHarmonica</RootNamespace>
     <Product>TO系列-三角洲口琴播放器</Product>
     <AssemblyTitle>TO系列-三角洲口琴播放器</AssemblyTitle>
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

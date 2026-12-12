@@ -28,6 +28,15 @@ public sealed class MainForm : Form
     private DarkScrollBar _listScroll = null!;
     private bool _favOnly;
     private const int FavStarWidth = 36;
+
+    // 列表绘制用的共享对象。只读使用，不要 Dispose，也不要改颜色
+    private static readonly SolidBrush _brushSelectedRow = new(Color.FromArgb(72, 44, 46, 50));
+    private static readonly SolidBrush _brushAccent = new(Theme.Accent);
+    private const TextFormatFlags _textFlags = TextFormatFlags.Left | TextFormatFlags.SingleLine |
+        TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
+
+    private const TextFormatFlags _starFlags = TextFormatFlags.HorizontalCenter |
+        TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 33 };
 
     private Score _score = new();
@@ -36,6 +45,8 @@ public sealed class MainForm : Form
     private int _transpose;
     private bool _suppressUi;
     private bool _previewing;
+
+
     private bool _paused;
     private string _scoresRoot = "";
     private BackgroundSettings _appearance = new();
@@ -313,11 +324,7 @@ public sealed class MainForm : Form
         };
 
         _listScroll = new DarkScrollBar { Dock = DockStyle.Right };
-        _listScroll.Scrolled += (_, _) =>
-        {
-            _songList.ScrollToRow(_listScroll.TopIndex);
-            SyncListScroll();
-        };
+        _listScroll.Scrolled += (_, _) => ApplyPendingScroll();
 
         var listHost = new TransparentPanel { Dock = DockStyle.Fill };
         listHost.Controls.Add(_songList);
@@ -736,52 +743,54 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>开发期性能统计：DrawItem 的调用次数与总耗时。</summary>
+    internal static long DrawTicks;
+    internal static int DrawCalls;
+
     private void SongList_DrawItem(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= _items.Count) return;
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var item = _items[e.Index];
         var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
         // 列表行也画背景帧，整窗背景才能透到左栏，而不是只在中间露一块
         Backdrop.Paint(e.Graphics, _songList, Theme.Panel, selected ? 170 : 160, e.Bounds);
         if (selected)
         {
-            using (var bg = new SolidBrush(Color.FromArgb(72, 44, 46, 50)))
-            {
-                e.Graphics.FillRectangle(bg, e.Bounds);
-            }
-            using var bar = new SolidBrush(Theme.Accent);
-            e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 4, 3, e.Bounds.Height - 8);
+            e.Graphics.FillRectangle(_brushSelectedRow, e.Bounds);
+            e.Graphics.FillRectangle(_brushAccent, e.Bounds.X, e.Bounds.Y + 4, 3, e.Bounds.Height - 8);
         }
 
-        using var titleFont = Theme.Font(9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
-        using var bodyFont = Theme.Font(8f);
-        using var titleBrush = new SolidBrush(selected ? Theme.Text : Color.FromArgb(208, 210, 214));
-        using var bodyBrush = new SolidBrush(Theme.TextDim);
+        // 字体与画刷每帧都要用，滚动时列表会重画十几行，改成共享实例，避免反复创建 GDI 对象
+        var titleFont = Theme.UiFont(9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
+        var bodyFont = Theme.UiFont(8f);
+        var titleColor = selected ? Theme.Text : Color.FromArgb(208, 210, 214);
+        var bodyColor = Theme.TextDim;
 
         // 右侧留出星标的位置，标题不压上去
+        // GDI 的 TextRenderer 比 GDI+ 的 DrawString 快，滚动时一帧要画十几行文字，差得很明显
         var textWidth = e.Bounds.Width - 20 - FavStarWidth;
         var titleRect = new Rectangle(e.Bounds.X + 12, e.Bounds.Y + 4, textWidth, 20);
-        e.Graphics.DrawString(item.Title, titleFont, titleBrush, titleRect);
+        TextRenderer.DrawText(e.Graphics, item.Title, titleFont, titleRect, titleColor,
+            _textFlags);
 
-        var sub = item.Subtitle;
         var subRect = new Rectangle(e.Bounds.X + 12, e.Bounds.Y + 23, textWidth, 16);
-        e.Graphics.DrawString(sub, bodyFont, bodyBrush, subRect);
+        TextRenderer.DrawText(e.Graphics, item.Subtitle, bodyFont, subRect, bodyColor,
+            _textFlags);
 
         // 星标：实心金色=已收藏，空心灰色=未收藏。音阶自检这类虚拟项不参与收藏
         if (item.Kind is LibKind.Text or LibKind.Midi)
         {
             var fav = _favorites.Contains(item.Title);
-            using var starFont = Theme.Font(14f);
-            using var starBrush = new SolidBrush(fav ? Theme.Warn : Color.FromArgb(100, 104, 110));
             // 行高 42，星标占满整行高度并居中；14pt 的星形约 20px，肉眼一眼能分辨实心与空心
             var starRect = new Rectangle(e.Bounds.Right - FavStarWidth - 2, e.Bounds.Y + 2, FavStarWidth, e.Bounds.Height - 4);
-            using var fmt = new StringFormat
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center,
-            };
-            e.Graphics.DrawString(fav ? "★" : "☆", starFont, starBrush, starRect, fmt);
+            TextRenderer.DrawText(e.Graphics, fav ? "★" : "☆", Theme.UiFont(14f), starRect,
+                fav ? Theme.Warn : Color.FromArgb(100, 104, 110), _starFlags);
         }
+
+        DrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+        DrawCalls++;
     }
 
     /// <summary>点击列表行右侧的星标：只切换收藏，不切换当前曲目。</summary>
@@ -810,6 +819,13 @@ public sealed class MainForm : Form
     /// 列表自己滚动（滚轮、方向键、选中项变化）时窗体会再次调用，
     /// 所以两边不需要各存一份位置，滚动条只是显示器。
     /// </summary>
+    /// <summary>把滚动条当前位置写到列表上，并同步滚动条自身（列表可能夹取过）。</summary>
+    private void ApplyPendingScroll()
+    {
+        _songList.ScrollToRow(_listScroll.TopIndex);
+        SyncListScroll();
+    }
+
     private void SyncListScroll()
     {
         if (_listScroll is null || !_songList.IsHandleCreated) return;
@@ -971,6 +987,7 @@ public sealed class MainForm : Form
         _songList.Items.Clear();
         foreach (var item in _items) _songList.Items.Add(item);
         _songList.EndUpdate();
+        _songList.AllowEraseOnce();   // 项数可能变少，空白区要擦一次，否则残留旧行
         _suppressUi = false;
         SyncListScroll();
 
@@ -1386,6 +1403,18 @@ public sealed class MainForm : Form
 
     /// <summary>开发期核对：把曲库首行设到指定索引，用于验证滚动后背景是否错位。</summary>
     public void SetLibraryTopIndex(int index) => _songList.TopIndex = index;
+
+    /// <summary>开发期性能测量：强制把曲库当前画面画完（含 WM_PAINT 排队的那一次）。</summary>
+    public void RefreshList() => _songList.Update();
+
+    /// <summary>开发期核对拖动：把自绘滚动条交给测试代码发真实鼠标消息。</summary>
+    public DarkScrollBar ListScrollBar => _listScroll;
+
+    /// <summary>开发期核对拖动：列表当前首行。</summary>
+    public int LibraryTopIndex => _songList.TopIndex;
+
+    /// <summary>开发期核对拖动：一屏能显示的行数。</summary>
+    public int LibraryVisibleRows => _songList.VisibleRowCount;
 
     /// <summary>
     /// 开发期核对：抓取窗口在屏幕上的真实像素。

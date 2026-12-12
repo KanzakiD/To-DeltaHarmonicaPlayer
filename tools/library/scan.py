@@ -1,4 +1,4 @@
-"""扫描 DFH 公开曲库全部曲目：解码 DFHS1，统计音域、可吹性、时长。
+"""扫描在线曲库全部曲目：解码谱面，统计音域、可吹性、时长。
 
 输出 .tmp/scan.json，供后续生成程序曲谱文本使用。
 原始压缩字节缓存在 .tmp/scores/{id}.bin，重跑不重复下载。
@@ -11,7 +11,10 @@ import urllib.error
 import urllib.request
 import zlib
 
-BASE = "https://656e-endfield-d3gdy9wg4afba9d16-1474357318.tcb.qcloud.la/harmonica"
+# 曲库根地址不写进仓库：运行前设置 TDHP_LIBRARY_BASE
+BASE = os.environ.get("TDHP_LIBRARY_BASE", "").rstrip("/")
+if not BASE:
+    raise SystemExit("请先设置环境变量 TDHP_LIBRARY_BASE（在线曲库根地址）")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(ROOT, "work")
 CACHE = os.path.join(WORK, "scores")

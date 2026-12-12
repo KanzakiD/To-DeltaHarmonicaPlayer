@@ -1,10 +1,10 @@
-"""GTIartist 谱面（gtiartist-score-v1）转本程序文本曲谱。
+"""带轨道的谱面转本程序文本曲谱。
 
-与 DFH 曲库的差别：
+与混轨谱面的差别：
 - 谱面按秒记录，没有 BPM 字段。BPM 用"1/4 拍网格量化误差最小"反推，
   反推出的 BPM 只影响文本可读性，播放时长与原始文件一致。
 - 有明确轨道，先按"同起点多音比例最低 + 音数最多"选主旋律轨，
-  不再对所有轨取最高音（DFH 那批混轨谱就是这么坏掉的）。
+  不再对所有轨取最高音（早期导入的混轨谱就是这么坏掉的）。
 
 用法：
     python gti_convert.py 输入.json 输出.txt
@@ -52,7 +52,7 @@ def estimate_bpm(onsets, lo=60.0, hi=180.0):
 def drop_stray_leading_note(notes):
     """剔除开头那个孤立的低音。
 
-    GTIartist 谱面里个别曲目的第一个音是转谱残留：起点 0 秒、音高比整曲中位低一个八度以上、
+    个别曲目的第一个音是转谱残留：起点 0 秒、音高比整曲中位低一个八度以上、
     而且这个音高整曲只出现这一次。真人演奏的低音（伴奏、过门）会反复出现，
     只有“一次 + 0 秒 + 低一大截”才是残留。三个条件同时成立才删，避免误删前奏的低音起手。
     """
@@ -138,7 +138,7 @@ def convert(path):
         f"@title={title}\n"
         f"@bpm={bpm:g}\n"
         "@gap=25\n"
-        f"@source=GTIartist 谱面 {os.path.basename(path)} · 音轨 {fix_mojibake(src_tracks.get(str(tr), str(tr)))} · "
+        f"@source=原谱 {os.path.basename(path)} · 音轨 {fix_mojibake(src_tracks.get(str(tr), str(tr)))} · "
         f"原谱 {len(notes)} 音 / 推定 {bpm:g} BPM\n"
         f"@note=按时秒反推 BPM 并量化到 1/4 拍；选取单音率最高的音轨；"
         + (f"八度折叠 {folded} 音；" if folded else "")

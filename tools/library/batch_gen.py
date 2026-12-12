@@ -1,4 +1,4 @@
-"""把 DFHS1 谱面转成本程序可读的文本曲谱。
+"""把二进制谱面转成本程序可读的文本曲谱。
 
 规则：
 - 起点量化到 1/4 拍（独立量化，误差不累积；总长误差 ≤ 1/4 拍）
@@ -179,8 +179,7 @@ def convert(songs_by_id, song, prefer_shift=None):
         f"@title={song['title']}\n"
         f"@bpm={bpm:g}\n"
         "@gap=25\n"
-        f"@source=DFH 公开曲库 score/{song['id']} · 作者 {song['author'] or '未署名'} · "
-        f"上传者 {song['uploader'] or '未署名'} · 原谱 {song['notes']} 音 / {song['bpm']:g} BPM\n"
+        f"@source=原曲 {song['id']} · 原谱 {song['notes']} 音 / {song['bpm']:g} BPM\n"
         f"@note=起点量化到 1/4 拍；单声部化取最高音；"
         + ("连奏补时；" if legato else "")
         + (f"按谱面移调 {shift:+d} 半音；" if shift else "")

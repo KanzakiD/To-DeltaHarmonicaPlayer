@@ -1,4 +1,4 @@
-"""把 GTIartist 整个 songs 目录转成文本曲谱，并给出与现有曲库的比对结论。
+"""把带轨道的谱源目录整体转成文本曲谱，并给出与现有曲库的比对结论。
 
 产出：
     <outdir>/*.txt        转换后的曲谱（文件名用标题，冲突自动加序号）
@@ -16,7 +16,10 @@ sys.path.insert(0, ROOT)
 from batch_gen import clean_title  # noqa: E402
 from gti_convert import convert  # noqa: E402
 
-SRC = r"E:\software\GTIartist v1.3\libs\songs"
+# 谱源目录不写进仓库：运行前设置 TDHP_GTI_SONGS
+SRC = os.environ.get("TDHP_GTI_SONGS", "")
+if not SRC:
+    raise SystemExit("请先设置环境变量 TDHP_GTI_SONGS（带轨道谱面的本地目录）")
 MIN_NOTES = 100
 MIN_COVER = 0.95
 MAX_QERR = 0.30

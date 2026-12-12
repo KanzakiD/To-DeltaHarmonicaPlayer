@@ -1,13 +1,18 @@
 # 曲库生成工具
 
-把公开曲库里的谱面转成本程序可读的文本曲谱（`src/DeltaHarmonica/scores/*.txt`）。
+把谱面转成本程序可读的文本曲谱（`src/DeltaHarmonica/scores/*.txt`）。
 
-曲库目前 534 首，由两套脚本生成：DFH 公开曲库（468 首）与 GTIartist 自带曲库（65 首），
-另有 1 首手工维护的内置示例《嘉豪小曲》。
+曲库目前 534 首，由下面两个脚本批量生成，另有 1 首手工维护的内置示例《嘉豪小曲》。
 
-## 第二个谱源：GTIartist
+源地址与本地谱源目录不写进仓库，用环境变量传入：
 
-`E://software//GTIartist v1.3\libs\songs` 下的 `gtiartist-score-v1` JSON。与 DFH 的区别：
+| 变量 | 用途 |
+| --- | --- |
+| `TDHP_LIBRARY_BASE` | 在线曲库根地址，`scan.py` 从这里拉清单与谱面 |
+| `TDHP_GTI_SONGS` | 带轨道谱面的本地目录，`gti_import.py` 从这里读 |
+
+## 另一套带轨道的谱源
+
 按秒记录、带轨道名、音域多数已经在 48–85 之内。
 
 ```bash
@@ -36,15 +41,14 @@ python gen_all.py     # 2) 筛选并生成曲谱文本到 src/DeltaHarmonica/sco
 | --- | --- |
 | `work/catalog.json` | 曲目清单（id / 标题 / 作者 / BPM / 时长 / 音数） |
 | `work/scan.json` | 每首的可吹性统计（音域覆盖、移调、时长） |
-| `work/scores/*.bin` | 解码后的 DFHS1 原始字节，重跑不重复下载 |
+| `work/scores/*.bin` | 解码后的谱面原始字节，重跑不重复下载 |
 | `work/manifest.json` | 本次生成的清单（文件名 / 源音数 / 生成音数 / 移调 / 舍弃） |
 
 删掉 `work/scores` 会重新下载全部谱面。
 
-## 数据来源
+## 谱面格式
 
-DFH 公开曲库的公开存储，客户端以 JSONP 形式读取，无访问控制。谱面为 DFHS1 格式：
-base64url → raw deflate → varint 流，字段顺序为 ppq / transpose / tempo map /
+在线谱面是二进制封装：base64url → raw deflate → varint 流，字段顺序为 ppq / transpose / tempo map /
 拍号 / 小节 / 音符（Δ tick, Δ dur, pitch）。
 
 解码逻辑见 `scan.py` 的 `decode`。`transpose` 是谱面的移调字段，**不并入** `pitch`；

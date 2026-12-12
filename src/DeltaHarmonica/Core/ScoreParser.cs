@@ -20,7 +20,8 @@ namespace DeltaHarmonica.Core;
 ///       Z X C V B N M ,   →  1 2 3 4 5 6 7 高音1
 ///       #  升半音     &gt; 升八度     &lt; 降八度     -/_ 同数字谱
 ///
-/// 文件头：@format / @title / @bpm / @gap / @source，与正文之间用空行分隔。
+/// 文件头：@format / @title / @bpm / @gap / @note，与正文之间用空行分隔。
+/// `@source` 是可选字段，旧曲谱里有，现在生成的曲谱不再写入。
 /// 文件名里的 "bpm150" 也会被识别。
 /// </summary>
 public static class ScoreParser

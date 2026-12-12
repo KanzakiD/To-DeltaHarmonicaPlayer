@@ -1,4 +1,4 @@
-"""把审定过的 GTIartist 曲目写入内置曲谱目录。
+"""把审定过的带轨道谱面写入内置曲谱目录。
 
 清单是人工审过的，不依赖自动配对：自动配对会把"Undertale 主题曲"和
 "Undertale Battle Against A True Hero"当成同一首，直接替换会丢掉后者。
@@ -16,14 +16,14 @@ sys.path.insert(0, ROOT)
 from gti_convert import convert  # noqa: E402
 from gti_import import SRC, load_library, match, safe_name  # noqa: E402
 
-# GTI 版音数明显更多 / DFH 版是片段，用 GTI 版替换原文件
+# 新谱音数明显更多 / 原谱是片段，用新谱替换原文件
 FORCE_REPLACE = {
     "Scarborough Fair", "call of silence", "see you again", "爱错", "稻香",
     "花海", "起风了", "青花瓷", "黑人抬棺",
 }
 # 同名但不是同一首曲，按新增处理，不能删原文件
 FORCE_NEW = {"Undertale"}
-# GTI 版音数不占优，保留原版
+# 新谱音数不占优，保留原版
 FORCE_KEEP = {
     "Faded", "bad apple", "兰亭序", "千本樱", "圣诞快乐，劳伦斯先生", "奇迹再现",
     "巴拉巴拉小魔仙", "恋爱循环", "戒烟", "朋友的酒", "未闻花名",

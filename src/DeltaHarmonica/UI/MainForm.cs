@@ -1384,6 +1384,9 @@ public sealed class MainForm : Form
     /// <summary>开发期核对：直接切到收藏视图，用于截图验证选中态样式。</summary>
     public void SetFavoritesFilter(bool on) => SetFavoritesOnly(on);
 
+    /// <summary>开发期核对：把曲库首行设到指定索引，用于验证滚动后背景是否错位。</summary>
+    public void SetLibraryTopIndex(int index) => _songList.TopIndex = index;
+
     /// <summary>
     /// 开发期核对：抓取窗口在屏幕上的真实像素。
     /// 与 <see cref="CaptureTo"/> 的区别是走屏幕合成结果，能反映原生控件的实际遮挡与裁切。

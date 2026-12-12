@@ -58,12 +58,20 @@ public static class Backdrop
         var frame = _art.GetFrame(form.ClientSize);
         var origin = form.PointToClient(control.PointToScreen(Point.Empty));
         var dest = new Rectangle(-origin.X, -origin.Y, frame.Width, frame.Height);
-        g.DrawImage(frame, dest);
+
+        var target = clip ?? control.ClientRectangle;
+        // 只画目标区域对应的那一块帧。列表每行都调这里，整帧 DrawImage 会让滚动明显卡顿
+        var inter = Rectangle.Intersect(target, dest);
+        if (inter.Width > 0 && inter.Height > 0)
+        {
+            var src = new Rectangle(inter.X - dest.X, inter.Y - dest.Y, inter.Width, inter.Height);
+            g.DrawImage(frame, inter, src, GraphicsUnit.Pixel);
+        }
 
         if (overlayAlpha > 0)
         {
             using var overlay = new SolidBrush(Color.FromArgb(Math.Clamp(overlayAlpha, 0, 255), fallback));
-            g.FillRectangle(overlay, clip ?? control.ClientRectangle);
+            g.FillRectangle(overlay, target);
         }
         g.Restore(state);
     }

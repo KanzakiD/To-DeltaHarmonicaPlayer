@@ -66,6 +66,13 @@ internal static class Program
             return;
         }
 
+        // 验证曲库滚动后行背景是否仍与窗口位置对齐
+        if (args.Length >= 2 && args[0] == "--scroll-shot")
+        {
+            RunScrollShot(args[1]);
+            return;
+        }
+
         // 验证预览的拖动与滚轮缩放真的生效
         if (args.Length >= 1 && args[0] == "--bg-test")
         {
@@ -201,6 +208,37 @@ internal static class Program
     }
 
     /// <summary>开发期核对界面布局：把主窗体存成 PNG 后退出。</summary>
+    /// <summary>开发期核对曲库滚动：滚动前后各抓一次真实屏幕，人眼对比行背景是否错位。</summary>
+    private static void RunScrollShot(string dir)
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            SetForegroundWindow(form.Handle);
+            var settle = new System.Windows.Forms.Timer { Interval = 1400 };
+            settle.Tick += (_, _) =>
+            {
+                settle.Stop();
+                Directory.CreateDirectory(dir);
+                form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_before.png"));
+                form.SetLibraryTopIndex(14);
+                // 滚动后立刻抓一张，能看出重画前的瞬时画面
+                form.Refresh();
+                form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_immediate.png"));
+                var after = new System.Windows.Forms.Timer { Interval = 700 };
+                after.Tick += (_, _) =>
+                {
+                    after.Stop();
+                    form.CaptureScreen(System.IO.Path.Combine(dir, "scroll_after.png"));
+                    form.Close();
+                };
+                after.Start();
+            };
+            settle.Start();
+        };
+        Application.Run(form);
+    }
+
     private static void RunScreenshot(string path, bool realScreen, string? search = null,
         bool favoritesOnly = false, int? width = null, int? height = null)
     {

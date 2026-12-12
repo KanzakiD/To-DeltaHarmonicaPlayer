@@ -201,9 +201,20 @@ public sealed class NoScrollListBox : ListBox
 {
     private const int WS_VSCROLL = 0x0020_0000;
     private const int WM_MOUSEWHEEL = 0x020A;
+    private const int WM_VSCROLL = 0x0115;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int WM_LBUTTONDOWN = 0x0201;
+    private const int WM_LBUTTONDBLCLK = 0x0203;
 
     /// <summary>滚动位置变化（滚轮、键盘、代码设置）后触发，用于让自绘滚动条跟上。</summary>
     public event EventHandler? ScrollChanged;
+
+    public NoScrollListBox()
+    {
+        // 每一行都要画一次背景帧，没缓冲时滚动会明显闪，背景看起来"在变"
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
 
     protected override CreateParams CreateParams
     {
@@ -233,6 +244,13 @@ public sealed class NoScrollListBox : ListBox
         }
 
         base.WndProc(ref m);
+
+        // 键盘、点击选中也会让首行变化。行背景按窗口坐标绘制，
+        // 系统滚动只搬移像素，不重画旧行，背景就会跟着内容一起移动，看起来"背景变了"。
+        if (m.Msg is WM_VSCROLL or WM_KEYDOWN or WM_LBUTTONDOWN or WM_LBUTTONDBLCLK)
+        {
+            Invalidate();
+        }
     }
 
     /// <summary>按行滚动，正数向下。越界夹住，位置没变就不触发事件。</summary>
@@ -242,6 +260,7 @@ public sealed class NoScrollListBox : ListBox
         var next = Math.Clamp(TopIndex + rows, 0, MaxTopIndex);
         if (next == TopIndex) return;
         TopIndex = next;
+        Invalidate();   // 整块重画，行背景才会回到窗口坐标上
         ScrollChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -252,5 +271,6 @@ public sealed class NoScrollListBox : ListBox
         var next = Math.Clamp(row, 0, MaxTopIndex);
         if (next == TopIndex) return;
         TopIndex = next;
+        Invalidate();
     }
 }

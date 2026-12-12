@@ -56,6 +56,14 @@ public sealed class MainForm : Form
     private BackgroundSettings _appearance = new();
     private BackgroundArt? _background;
 
+    private CaptionPanel _topBar = null!;
+    private Rectangle _rectMin;
+    private Rectangle _rectMax;
+    private Rectangle _rectClose;
+    private int _hoverChrome = -1;
+    private int _pressChrome = -1;
+    private static readonly Font ChromeGlyphFont = new("Segoe MDL2 Assets", 9f);
+
     private LibraryListView _songList = null!;
     private NoteStrip _strip = null!;
     private KeyMapPanel _keymap = null!;
@@ -92,13 +100,14 @@ public sealed class MainForm : Form
             if (!IsDisposed) Invalidate(true);
         };
 
-        Text = "TO系列-三角洲口琴播放器";
+        Text = "三角洲口琴播放器";
         Icon = AppIcon.Window;
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         Font = Theme.Font(9);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1260, 800);
+        // 系统标题栏已裁掉，窗口外框就是客户区，所以按外框给尺寸
+        Size = new Size(1260, 800);
         MinimumSize = new Size(980, 620);
         AutoScaleMode = AutoScaleMode.Dpi;
         KeyPreview = true;
@@ -185,7 +194,9 @@ public sealed class MainForm : Form
 
     private Panel BuildTopBar()
     {
-        var panel = new GlassPanel
+        // 系统标题栏已经裁掉，这条顶栏就是标题栏：拖动、双击最大化都靠它，
+        // 所以用 CaptionPanel 把命中测试让给窗体
+        var panel = new CaptionPanel
         {
             Dock = DockStyle.Top,
             Height = 58,
@@ -193,8 +204,9 @@ public sealed class MainForm : Form
             TintAlpha = 198,
             Padding = new Padding(16, 0, 16, 0),
         };
+        _topBar = panel;
 
-        var title = new Label
+        var title = new CaptionLabel
         {
             Text = "TO系列-三角洲口琴播放器",
             Font = Theme.Font(13, FontStyle.Bold),
@@ -202,7 +214,7 @@ public sealed class MainForm : Form
             AutoSize = true,
             Location = new Point(TopBarMarkX + TopBarMarkSize + 10, 9),
         };
-        var sub = new Label
+        var sub = new CaptionLabel
         {
             Text = "MIDI → 游戏键位 → 自实现合成试听 · 严格按 C3–C#6 全半音键位映射",
             Font = Theme.Font(8.5f),
@@ -211,29 +223,209 @@ public sealed class MainForm : Form
             Location = new Point(TopBarMarkX + TopBarMarkSize + 11, 33),
         };
 
-        _lblState = new Label
+        _lblState = new CaptionLabel
         {
             Text = "",
             Font = Theme.Font(8.5f),
             ForeColor = Theme.TextDim,
             AutoSize = false,
             TextAlign = ContentAlignment.MiddleRight,
-            Dock = DockStyle.Right,
-            Width = 420,
+            Height = 58,
+            Width = 360,
         };
 
         panel.Controls.Add(_lblState);
         panel.Controls.Add(title);
         panel.Controls.Add(sub);
+        panel.Resize += (_, _) => LayoutTopBar();
+        LayoutTopBar();
 
-        // 标识直接画在玻璃面板上：子控件做透明底会闪，画在旁边一层没有这个问题
+        // 标识与窗口按钮都画在玻璃面板上：子控件做透明底会闪，画在旁边一层没有这个问题
         panel.Paint += (_, e) =>
         {
             var size = AppIcon.Scale(e.Graphics, TopBarMarkSize);
             var x = AppIcon.Scale(e.Graphics, TopBarMarkX);
             AppIcon.Draw(e.Graphics, new Rectangle(x, (panel.Height - size) / 2, size, size));
+            DrawChromeButtons(e.Graphics);
         };
         return panel;
+    }
+
+    /// <summary>顶栏右侧三枚窗口按钮靠右对齐；状态文字排在按钮左边，右对齐收口。</summary>
+    private void LayoutTopBar()
+    {
+        if (_topBar is null) return;
+
+        const int btnWidth = 34;
+        const int btnHeight = 26;
+        const int gap = 2;
+        const int margin = 8;
+        const int stateWidth = 360;
+
+        var y = (_topBar.Height - btnHeight) / 2;
+        var closeX = Math.Max(margin, _topBar.Width - margin - btnWidth);
+        _rectClose = new Rectangle(closeX, y, btnWidth, btnHeight);
+        _rectMax = new Rectangle(closeX - gap - btnWidth, y, btnWidth, btnHeight);
+        _rectMin = new Rectangle(_rectMax.Left - gap - btnWidth, y, btnWidth, btnHeight);
+        _lblState.Bounds = new Rectangle(
+            Math.Max(0, _rectMin.Left - 12 - stateWidth), 0, stateWidth, _topBar.Height);
+    }
+
+    /// <summary>
+    /// 三枚窗口按钮画在顶栏上，不做成子控件：按钮子窗口没法真正透明，
+    /// 在带背景图的玻璃层上会露出三块实心色块。命中测试交给窗体，点击在这里判定。
+    /// </summary>
+    private void DrawChromeButtons(Graphics g)
+    {
+        DrawChromeButton(g, _rectMin, "\uE921", 0, false);
+        DrawChromeButton(g, _rectMax,
+            WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922", 1, false);
+        DrawChromeButton(g, _rectClose, "\uE8BB", 2, true);
+    }
+
+    private void DrawChromeButton(Graphics g, Rectangle rect, string glyph, int index, bool isClose)
+    {
+        if (rect.IsEmpty) return;
+        var hover = _hoverChrome == index;
+        var press = _pressChrome == index;
+
+        if (hover || press)
+        {
+            var fill = isClose
+                ? (press ? Color.FromArgb(160, 32, 20) : Color.FromArgb(196, 43, 28))
+                : (press ? Color.FromArgb(36, 38, 42) : Color.FromArgb(48, 50, 55));
+            using var brush = new SolidBrush(fill);
+            g.FillRectangle(brush, rect);
+        }
+
+        TextRenderer.DrawText(g, glyph, ChromeGlyphFont, rect,
+            hover || press ? Color.White : Color.FromArgb(214, 216, 220),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+    }
+
+    private int ChromeButtonAt(Point clientPoint)
+    {
+        if (_rectMin.Contains(clientPoint)) return 0;
+        if (_rectMax.Contains(clientPoint)) return 1;
+        if (_rectClose.Contains(clientPoint)) return 2;
+        return -1;
+    }
+
+    private void RunChromeAction(int index)
+    {
+        switch (index)
+        {
+            case 0: WindowState = FormWindowState.Minimized; break;
+            case 1: ToggleMaximize(); break;
+            case 2: Close(); break;
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var index = ChromeButtonAt(e.Location);
+        if (index != _hoverChrome)
+        {
+            _hoverChrome = index;
+            Cursor = index >= 0 ? Cursors.Hand : Cursors.Default;
+            _topBar.Invalidate();
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        if (_hoverChrome >= 0)
+        {
+            _hoverChrome = -1;
+            Cursor = Cursors.Default;
+            _topBar.Invalidate();
+        }
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        var index = ChromeButtonAt(e.Location);
+        if (index >= 0)
+        {
+            _pressChrome = index;
+            _topBar.Invalidate();
+            return;
+        }
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (_pressChrome >= 0)
+        {
+            var index = _pressChrome;
+            _pressChrome = -1;
+            _topBar.Invalidate();
+            if (ChromeButtonAt(e.Location) == index) RunChromeAction(index);
+            return;
+        }
+        base.OnMouseUp(e);
+    }
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == FormWindowState.Maximized
+            ? FormWindowState.Normal
+            : FormWindowState.Maximized;
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        // 最大化/还原后按钮图形要跟着换，顶栏也要按新宽度重排
+        if (_topBar is not null && _topBar.IsHandleCreated)
+        {
+            LayoutTopBar();
+            _topBar.Invalidate();
+        }
+    }
+
+    private static Point ScreenPointOf(IntPtr lParam)
+    {
+        var v = lParam.ToInt64();
+        return new Point(unchecked((short)(v & 0xFFFF)), unchecked((short)((v >> 16) & 0xFFFF)));
+    }
+
+    /// <summary>
+    /// 边缘优先给缩放，其余顶栏高度内给标题栏（可拖动、双击最大化、右键系统菜单）。
+    /// 返回 0 表示按默认处理。
+    /// </summary>
+    private int ChromeHitTest(Point screen)
+    {
+        var p = PointToClient(screen);
+
+        if (WindowState == FormWindowState.Normal)
+        {
+            var grip = WindowChrome.GripSize;
+            var client = ClientRectangle;
+            var onLeft = p.X < grip;
+            var onRight = p.X >= client.Width - grip;
+            var onTop = p.Y < grip;
+            var onBottom = p.Y >= client.Height - grip;
+
+            if (onTop && onLeft) return WindowChrome.HtTopLeft;
+            if (onTop && onRight) return WindowChrome.HtTopRight;
+            if (onBottom && onLeft) return WindowChrome.HtBottomLeft;
+            if (onBottom && onRight) return WindowChrome.HtBottomRight;
+            if (onTop) return WindowChrome.HtTop;
+            if (onBottom) return WindowChrome.HtBottom;
+            if (onLeft) return WindowChrome.HtLeft;
+            if (onRight) return WindowChrome.HtRight;
+        }
+
+        if (_topBar is not null && p.Y >= 0 && p.Y < _topBar.Bottom)
+        {
+            // 按钮区域要收客户端消息，不能算成标题栏
+            if (ChromeButtonAt(p) >= 0) return WindowChrome.HtClient;
+            return WindowChrome.HtCaption;
+        }
+        return 0;
     }
 
     private Panel BuildLeftPanel()
@@ -1409,6 +1601,84 @@ public sealed class MainForm : Form
         bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
+    /// <summary>
+    /// 开发期自测：向窗口发真实 WM_NCHITTEST，确认没有系统标题栏、顶栏能拖动、边缘能缩放、
+    /// 三枚窗口按钮收客户端消息。命中测试靠消息，直接读字段测不出来。
+    /// </summary>
+    public IReadOnlyList<string> RunChromeSelfTest()
+    {
+        var lines = new List<string>();
+        void Check(bool ok, string what, string actual = "") =>
+            lines.Add((ok ? "PASS " : "FAIL ") + what + (actual.Length > 0 ? "：" + actual : ""));
+
+        int Hit(Point client)
+        {
+            var screen = PointToScreen(client);
+            var lParam = (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF));
+            return (int)SendMessage(Handle, WindowChrome.WmNcHitTest, IntPtr.Zero, lParam);
+        }
+
+        Check(ClientSize.Width == Width && ClientSize.Height == Height,
+            "客户区等于整窗（系统标题栏已裁掉）",
+            $"{ClientSize.Width}×{ClientSize.Height} vs {Width}×{Height}");
+
+        Check(Hit(new Point(400, 30)) == WindowChrome.HtCaption, "顶栏空白处返回标题栏（可拖动）");
+        Check(Hit(new Point(120, 20)) == WindowChrome.HtCaption, "顶栏标题文字上也能拖动窗口");
+
+        var minCenter = new Point(_rectMin.Left + _rectMin.Width / 2, _rectMin.Top + _rectMin.Height / 2);
+        var maxCenter = new Point(_rectMax.Left + _rectMax.Width / 2, _rectMax.Top + _rectMax.Height / 2);
+        var closeCenter = new Point(_rectClose.Left + _rectClose.Width / 2, _rectClose.Top + _rectClose.Height / 2);
+        Check(Hit(minCenter) == WindowChrome.HtClient, "最小化按钮收客户端消息（可点击）");
+        Check(Hit(maxCenter) == WindowChrome.HtClient, "最大化按钮收客户端消息（可点击）");
+        Check(Hit(closeCenter) == WindowChrome.HtClient, "关闭按钮收客户端消息（可点击）");
+
+        Check(Hit(new Point(2, ClientSize.Height / 2)) == WindowChrome.HtLeft, "左边缘可缩放");
+        Check(Hit(new Point(ClientSize.Width - 3, ClientSize.Height / 2)) == WindowChrome.HtRight, "右边缘可缩放");
+        Check(Hit(new Point(ClientSize.Width / 2, 2)) == WindowChrome.HtTop, "上边缘可缩放");
+        Check(Hit(new Point(2, 2)) == WindowChrome.HtTopLeft, "左上角可缩放");
+        Check(Hit(new Point(ClientSize.Width - 3, ClientSize.Height - 3)) == WindowChrome.HtBottomRight,
+            "右下角可缩放");
+        Check(Hit(new Point(ClientSize.Width / 2, ClientSize.Height / 2)) == WindowChrome.HtClient,
+            "内容区按客户区处理");
+
+        var origin = WindowState;
+        var normalHeight = ClientSize.Height;
+        WindowState = FormWindowState.Maximized;
+        Application.DoEvents();
+        var work = Screen.FromHandle(Handle).WorkingArea;
+        // 最大化时窗口外框会比工作区大一圈（每边 8px），要看客户区的屏幕位置才算准
+        var client = RectangleToScreen(ClientRectangle);
+        Check(client.Left >= work.Left && client.Top >= work.Top &&
+              client.Right <= work.Right && client.Bottom <= work.Bottom,
+            "最大化后客户区不超出工作区", client.ToString());
+        Check(Math.Abs(client.Width - work.Width) <= 1, "最大化后客户区宽度贴合工作区",
+            $"{client.Width} vs {work.Width}");
+        WindowState = origin;
+        Application.DoEvents();
+        Check(ClientSize.Height == normalHeight, "还原后客户区高度回到原值",
+            $"{ClientSize.Height} vs {normalHeight}");
+
+        // 真点一下最大化按钮：走的是窗体自己的鼠标消息处理，能测出「按钮画了但点不动」
+        void ClickAt(Point point)
+        {
+            var lParam = (IntPtr)((point.Y << 16) | (point.X & 0xFFFF));
+            SendMessage(Handle, 0x0201, (IntPtr)1, lParam);
+            SendMessage(Handle, 0x0202, IntPtr.Zero, lParam);
+        }
+
+        var tap = new Point(_rectMax.Left + 6, _rectMax.Top + 6);
+        ClickAt(tap);
+        Application.DoEvents();
+        Check(WindowState == FormWindowState.Maximized, "点最大化按钮真的最大化", WindowState.ToString());
+
+        // 最大化后顶栏更宽，按钮位置已经重排，要按新矩形再点
+        ClickAt(new Point(_rectMax.Left + 6, _rectMax.Top + 6));
+        Application.DoEvents();
+        Check(WindowState == FormWindowState.Normal, "再点一次还原", WindowState.ToString());
+
+        return lines;
+    }
+
     /// <summary>开发期核对：把当前界面画成 PNG。</summary>
     public void CaptureTo(string path)
     {
@@ -1467,6 +1737,19 @@ public sealed class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        // 先让 WindowChrome 把非客户区裁掉，再去处理边缘缩放与标题栏拖动
+        if (WindowChrome.HandleNcCalcSize(ref m, Handle)) return;
+
+        if (m.Msg == WindowChrome.WmNcHitTest)
+        {
+            var code = ChromeHitTest(ScreenPointOf(m.LParam));
+            if (code != 0)
+            {
+                m.Result = (IntPtr)code;
+                return;
+            }
+        }
+
         if (m.Msg == WmHotkey)
         {
             var id = m.WParam.ToInt32();
@@ -1474,6 +1757,7 @@ public sealed class MainForm : Form
             else if (id == HkStop && _chkHotkey.Checked) StopGame();
             return;
         }
+
         base.WndProc(ref m);
     }
 

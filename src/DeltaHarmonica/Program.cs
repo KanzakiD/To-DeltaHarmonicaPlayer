@@ -16,6 +16,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        // 离屏绘制。注意：主窗体没有系统标题栏后，DrawToBitmap 会连带把标题栏那层画进客户区，
+        // 顶部会出现灰底与半截图标；要看真实顶栏请用 --shot-real
         if (args.Length >= 2 && args[0] == "--shot")
         {
             RunScreenshot(args[1], realScreen: false);
@@ -50,6 +52,13 @@ internal static class Program
         if (args.Length >= 1 && args[0] == "--wheel-test")
         {
             RunWheelTest();
+            return;
+        }
+
+        // 验证无系统标题栏窗口的命中测试：顶栏能拖动、边缘能缩放、按钮能点
+        if (args.Length >= 1 && args[0] == "--chrome-test")
+        {
+            RunChromeTest();
             return;
         }
 
@@ -92,6 +101,32 @@ internal static class Program
     }
 
     /// <summary>开发期自测：确认曲库列表能响应滚轮，滚动条跟随，边界正确。</summary>
+    /// <summary>
+    /// 开发期自测：发真实 WM_NCHITTEST，确认没有系统标题栏、顶栏可拖动、边缘可缩放、按钮可点。
+    /// </summary>
+    private static void RunChromeTest()
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            var exit = 0;
+            try
+            {
+                foreach (var line in form.RunChromeSelfTest())
+                {
+                    Console.WriteLine(line);
+                    if (line.StartsWith("FAIL", StringComparison.Ordinal)) exit = 1;
+                }
+            }
+            finally
+            {
+                form.Close();
+            }
+            Environment.ExitCode = exit;
+        };
+        Application.Run(form);
+    }
+
     private static void RunWheelTest()
     {
         var form = new MainForm();
@@ -313,7 +348,8 @@ internal static class Program
         var form = new MainForm();
         if (width is > 0 && height is > 0)
         {
-            form.ClientSize = new Size(width.Value, height.Value);
+            // 窗口没有系统标题栏，外框尺寸等于客户区尺寸，直接给外框
+            form.Size = new Size(width.Value, height.Value);
         }
         form.Shown += (_, _) =>
         {

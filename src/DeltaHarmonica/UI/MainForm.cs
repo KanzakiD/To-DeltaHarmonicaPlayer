@@ -56,6 +56,15 @@ public sealed class MainForm : Form
     private BackgroundSettings _appearance = new();
     private BackgroundArt? _background;
 
+    private HotkeySettings _hotkeys = new();
+    private Button _btnHotkeyStart = null!;
+    private Button _btnHotkeyStop = null!;
+
+    private Panel _panelLeft = null!;
+    private Panel _panelRight = null!;
+    private Panel _centerHeader = null!;
+    private Panel _transport = null!;
+
     private CaptionPanel _topBar = null!;
     private Rectangle _rectMin;
     private Rectangle _rectMax;
@@ -93,6 +102,7 @@ public sealed class MainForm : Form
     {
         Theme.InitFonts();
         _appearance = BackgroundSettings.Load();
+        _hotkeys = HotkeySettings.Load();
         _background = BackgroundArt.TryLoad(_appearance.ResolveImagePath(), _appearance);
         Backdrop.SetArt(_background, this);
         Backdrop.Changed += (_, _) =>
@@ -114,6 +124,7 @@ public sealed class MainForm : Form
         DoubleBuffered = true;
 
         BuildUi();
+        UpdateHotkeyUi();
         ApplyPaletteToPanels();
         ApplySynthSettings();   // 让滑块初值和合成参数保持一致，避免"界面看着 15、实际还在用旧值"
 
@@ -438,6 +449,7 @@ public sealed class MainForm : Form
             TintAlpha = 180,
             Padding = new Padding(12, 8, 12, 10),
         };
+        _panelLeft = panel;
 
         var head = new Label
         {
@@ -553,6 +565,7 @@ public sealed class MainForm : Form
             TintAlpha = 100,
             Padding = new Padding(16, 8, 16, 0),
         };
+        _centerHeader = header;
         _lblTitle = new Label
         {
             Text = "未载入曲谱",
@@ -627,7 +640,7 @@ public sealed class MainForm : Form
         _btnPlay.Click += (_, _) => TogglePreview();
 
         _btnPreviewStop = MakeButton("■ 停止", 116, 6, 84, 36);
-        _btnPreviewStop.Click += (_, _) => StopPreview();
+        _btnPreviewStop.Click += (_, _) => StopAll();
 
         _chkLoop = new CheckBox
         {
@@ -718,6 +731,7 @@ public sealed class MainForm : Form
         };
 
         panel.Controls.AddRange([_btnPlay, _btnPreviewStop, _chkLoop, lblBpm, _numBpm, lblGap, _numGap, lblTr, _numTranspose, _lblTime, hint]);
+        _transport = panel;
         return panel;
     }
 
@@ -731,15 +745,16 @@ public sealed class MainForm : Form
             TintAlpha = 180,
             Padding = new Padding(14, 8, 14, 10),
         };
+        _panelRight = panel;
 
         var body = new TransparentPanel { Dock = DockStyle.Fill, AutoScroll = true };
 
         // ── 演奏 ──
         body.Controls.Add(SectionLabel("游戏内演奏", 0, 4));
 
-        _btnGame = MakeButton("开始演奏  F6", 0, 26, 150, 36, primary: true);
+        _btnGame = MakeButton("开始演奏", 0, 26, 150, 36, primary: true);
         _btnGame.Click += (_, _) => StartGame();
-        _btnGameStop = MakeButton("停止  F8", 162, 26, 148, 36, danger: true);
+        _btnGameStop = MakeButton("停止", 162, 26, 148, 36, danger: true);
         _btnGameStop.Enabled = false;
         _btnGameStop.Click += (_, _) => StopGame();
 
@@ -772,12 +787,22 @@ public sealed class MainForm : Form
 
         _chkHotkey = new CheckBox
         {
-            Text = "启用全局热键 F6 / F8",
-            Location = new Point(0, 100),
+            Text = "启用全局热键",
+            Location = new Point(0, 102),
             AutoSize = true,
             ForeColor = Theme.TextDim,
             Checked = true,
         };
+
+        _btnHotkeyStart = MakeButton("", 0, 0, 92, 24);
+        _btnHotkeyStart.Font = Theme.Font(8.5f);
+        _btnHotkeyStart.Location = new Point(120, 98);
+        _btnHotkeyStart.Click += (_, _) => ChangeHotkey(start: true);
+
+        _btnHotkeyStop = MakeButton("", 0, 0, 92, 24);
+        _btnHotkeyStop.Font = Theme.Font(8.5f);
+        _btnHotkeyStop.Location = new Point(216, 98);
+        _btnHotkeyStop.Click += (_, _) => ChangeHotkey(start: false);
         _chkHotkey.CheckedChanged += (_, _) =>
         {
             if (_chkHotkey.Checked) RegisterHotkeys();
@@ -793,7 +818,8 @@ public sealed class MainForm : Form
             ForeColor = Theme.TextDim,
         };
 
-        body.Controls.AddRange([lblCd, _numCountdown, lblSec, _chkDry, _chkHotkey, tip]);
+        body.Controls.AddRange([lblCd, _numCountdown, lblSec, _chkDry, _chkHotkey,
+            _btnHotkeyStart, _btnHotkeyStop, tip]);
 
         // ── 音色（合成参数）──
         body.Controls.Add(SectionLabel("音色（实时合成，非录音）", 0, 172));
@@ -1356,7 +1382,8 @@ public sealed class MainForm : Form
     {
         var elevated = InputSender.IsElevated();
         var mode = _game.IsRunning ? "演奏中" : _previewing ? (_paused ? "试听暂停" : "试听中") : "待命";
-        _lblState.Text = $"{mode}   ·   {(elevated ? "管理员" : "普通权限")}   ·   F6 开始 / F8 停止";
+        _lblState.Text = $"{mode}   ·   {(elevated ? "管理员" : "普通权限")}   ·   " +
+                         $"{HotkeySettings.NameOf(_hotkeys.StartVk)} 开始 / {HotkeySettings.NameOf(_hotkeys.StopVk)} 停止";
         _lblState.ForeColor = _game.IsRunning ? Theme.Accent : Theme.TextDim;
     }
 
@@ -1484,6 +1511,67 @@ public sealed class MainForm : Form
         UpdateStateLabel();
     }
 
+    /// <summary>试听和演奏共用一个「停止」：用户看到「■ 停止」时不该还要判断停的是哪一个。</summary>
+    private void StopAll()
+    {
+        StopPreview();
+        StopGame();
+    }
+
+    /// <summary>热键文案：按钮和状态栏都跟着当前绑定走，界面不会写着 F6 实际绑的是 F7。</summary>
+    private void UpdateHotkeyUi()
+    {
+        var start = HotkeySettings.NameOf(_hotkeys.StartVk);
+        var stop = HotkeySettings.NameOf(_hotkeys.StopVk);
+        _btnGame.Text = $"开始演奏  {start}";
+        _btnGameStop.Text = $"停止  {stop}";
+        _btnHotkeyStart.Text = $"开始键 {start}";
+        _btnHotkeyStop.Text = $"停止键 {stop}";
+        UpdateStateLabel();
+    }
+
+    /// <summary>改一个热键：先解除注册（捕获期间按键不能触发演奏），选完再按新键重新注册。</summary>
+    private void ChangeHotkey(bool start)
+    {
+        var action = start ? "开始演奏" : "停止";
+        var current = start ? _hotkeys.StartVk : _hotkeys.StopVk;
+        var other = start ? _hotkeys.StopVk : _hotkeys.StartVk;
+
+        UnregisterHotkeys();
+        var picked = 0;
+        try
+        {
+            using var dialog = new HotkeyCaptureDialog(action, current, other);
+            if (dialog.ShowDialog(this) == DialogResult.OK) picked = dialog.ResultVk;
+        }
+        finally
+        {
+            if (picked == 0) RegisterHotkeys();
+        }
+
+        if (picked == 0) return;
+
+        if (start) _hotkeys.StartVk = picked; else _hotkeys.StopVk = picked;
+        _hotkeys.Normalize();
+        UpdateHotkeyUi();
+        _hotkeys.Save();
+
+        if (_chkHotkey.Checked && !RegisterHotkeys())
+        {
+            // 新键被别的程序占着：恢复原绑定，界面和日志都不能停在"看着改了其实没生效"的状态
+            if (start) _hotkeys.StartVk = current; else _hotkeys.StopVk = current;
+            _hotkeys.Normalize();
+            UpdateHotkeyUi();
+            _hotkeys.Save();
+            RegisterHotkeys();
+            AppendLog($"热键 {HotkeySettings.NameOf(picked)} 注册失败（可能被其他程序占用），已恢复为 " +
+                      HotkeySettings.NameOf(start ? _hotkeys.StartVk : _hotkeys.StopVk));
+            return;
+        }
+
+        AppendLog($"「{action}」热键改为 {HotkeySettings.NameOf(start ? _hotkeys.StartVk : _hotkeys.StopVk)}");
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
@@ -1568,9 +1656,107 @@ public sealed class MainForm : Form
         return lines;
     }
 
+    /// <summary>
+    /// 开发期自测：点按钮走一遍所有停止入口，确认停止不只靠热键。
+    /// 全程 DryRun（仅测试），不向系统注入任何键鼠。
+    /// </summary>
+    public IReadOnlyList<string> RunGameSelfTest()
+    {
+        var lines = new List<string>();
+        void Check(bool ok, string what, string actual = "") =>
+            lines.Add((ok ? "PASS " : "FAIL ") + what + (actual.Length > 0 ? "：" + actual : ""));
+
+        void Pump(int ms)
+        {
+            var until = Environment.TickCount64 + ms;
+            while (Environment.TickCount64 < until)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        }
+
+        _chkDry.Checked = true;          // 仅测试：不注入键鼠
+        _numCountdown.Value = 0;
+        StopAll();
+        Pump(80);
+
+        // 1. 开始演奏按钮
+        _btnGame.PerformClick();
+        Pump(200);
+        Check(_game.IsRunning, "点「开始演奏」进入演奏状态", $"running={_game.IsRunning}");
+        Check(!_btnGame.Enabled && _btnGameStop.Enabled, "演奏中：开始禁用、停止可用",
+            $"{_btnGame.Enabled}/{_btnGameStop.Enabled}");
+
+        // 2. 右侧面板的停止按钮
+        _btnGameStop.PerformClick();
+        Pump(300);
+        Check(!_game.IsRunning, "点「停止」按钮能停下", $"running={_game.IsRunning}");
+        Check(_btnGame.Enabled && !_btnGameStop.Enabled, "停止后按钮恢复",
+            $"{_btnGame.Enabled}/{_btnGameStop.Enabled}");
+
+        // 3. 停止后立刻再点开始（Stop 必须同步收尾，否则这里会"点了没反应"）
+        _btnGame.PerformClick();
+        Pump(200);
+        Check(_game.IsRunning, "停止后立刻再点开始能重新开始", $"running={_game.IsRunning}");
+        if (_game.IsRunning) { StopGame(); Pump(120); }
+
+        // 4. 演奏中点播放控制栏的「■ 停止」（用户最容易点到的那个）
+        _btnGame.PerformClick();
+        Pump(200);
+        _btnPreviewStop.PerformClick();
+        Pump(400);
+        Check(!_game.IsRunning, "演奏中点播放栏「■ 停止」也能停下", $"running={_game.IsRunning}");
+        if (_game.IsRunning) { StopGame(); Pump(120); }
+
+        // 5. 演奏中按 Esc
+        _btnGame.PerformClick();
+        Pump(200);
+        var keyMsg = new Message();
+        ProcessCmdKey(ref keyMsg, Keys.Escape);
+        Pump(400);
+        Check(!_game.IsRunning, "演奏中按 Esc 能停下", $"running={_game.IsRunning}");
+        if (_game.IsRunning) { StopGame(); Pump(120); }
+
+        // 6. 改键后 WM_HOTKEY 仍能开始演奏（注册结果 + 消息路由，两者都要对）
+        var previousStart = _hotkeys.StartVk;
+        _hotkeys.StartVk = 0x76;   // F7
+        var registered = RegisterHotkeys();
+        Check(registered, "把开始键改成 F7 后注册成功", $"registered={registered}");
+        SendMessage(Handle, WmHotkey, (IntPtr)HkStart, IntPtr.Zero);
+        Pump(250);
+        Check(_game.IsRunning, "新热键的 WM_HOTKEY 能开始演奏", $"running={_game.IsRunning}");
+        if (_game.IsRunning) { StopGame(); Pump(120); }
+
+        _hotkeys.StartVk = previousStart;
+        RegisterHotkeys();
+        UpdateHotkeyUi();
+
+        return lines;
+    }
+
+    /// <summary>
+    /// 开发期核对：各区域在客户区里的矩形。文档配图的标注坐标直接取自这里，
+    /// 不再靠人眼看截图数像素——面板宽度一改，旧坐标就全错。
+    /// </summary>
+    public IReadOnlyDictionary<string, Rectangle> LayoutRegions()
+    {
+        Rectangle R(Control control) =>
+            RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+
+        return new Dictionary<string, Rectangle>
+        {
+            ["library"] = R(_panelLeft),
+            ["header"] = R(_centerHeader),
+            ["roll"] = R(_strip),
+            ["transport"] = R(_transport),
+            ["right"] = R(_panelRight),
+            ["log"] = R(_log),
+        };
+    }
+
     /// <summary>开发期核对：设置曲库搜索词（走与用户输入相同的事件链）。</summary>
     public void SetSearchText(string text) => _search.Text = text;
-
     /// <summary>开发期核对：直接切到收藏视图，用于截图验证选中态样式。</summary>
     public void SetFavoritesFilter(bool on) => SetFavoritesOnly(on);
 
@@ -1679,6 +1865,34 @@ public sealed class MainForm : Form
         return lines;
     }
 
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+
+    /// <summary>
+    /// 开发期核对：向 DWM 要窗口的合成结果（PrintWindow + PW_RENDERFULLCONTENT）。
+    ///
+    /// 和另外两种的区别：DrawToBitmap 会把非客户区叠进客户区（顶部多一层标题栏），
+    /// CopyFromScreen 要求窗口真的在前台，这个环境里微信/浏览器经常抢焦点，抓到的就是别人。
+    /// 这个方式不需要前台，也不会重复画标题栏，适合生成文档配图。
+    /// </summary>
+    public void CaptureDwm(string path)
+    {
+        using var bitmap = new Bitmap(Width, Height);
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            var hdc = g.GetHdc();
+            try
+            {
+                PrintWindow(Handle, hdc, 2 /* PW_RENDERFULLCONTENT */);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
+        }
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     /// <summary>开发期核对：把当前界面画成 PNG。</summary>
     public void CaptureTo(string path)
     {
@@ -1693,14 +1907,21 @@ public sealed class MainForm : Form
 
     // ────────────────────────────── 杂项 ──────────────────────────────
 
-    private void RegisterHotkeys()
+    /// <summary>按当前设置注册全局热键。返回是否两个都注册成功（供改键失败时回滚）。</summary>
+    private bool RegisterHotkeys()
     {
-        if (!_chkHotkey.Checked) return;
         UnregisterHotkeys();
-        var okStart = RegisterHotKey(Handle, HkStart, 0, 0x75); // F6
-        var okStop = RegisterHotKey(Handle, HkStop, 0, 0x77);   // F8
-        if (!okStart) AppendLog("F6 全局热键注册失败（可能被其他程序占用），仍可用界面按钮");
-        if (!okStop) AppendLog("F8 全局热键注册失败（可能被其他程序占用），仍可用界面按钮");
+        if (!_chkHotkey.Checked) return false;
+
+        var start = _hotkeys.StartVk;
+        var stop = _hotkeys.StopVk;
+        var okStart = RegisterHotKey(Handle, HkStart, 0, (uint)start);
+        var okStop = RegisterHotKey(Handle, HkStop, 0, (uint)stop);
+        if (!okStart)
+            AppendLog($"{HotkeySettings.NameOf(start)} 全局热键注册失败（可能被其他程序占用），仍可用界面按钮");
+        if (!okStop)
+            AppendLog($"{HotkeySettings.NameOf(stop)} 全局热键注册失败（可能被其他程序占用），仍可用界面按钮");
+        return okStart && okStop;
     }
 
     private void UnregisterHotkeys()
@@ -1718,20 +1939,20 @@ public sealed class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        // 试听中才拦截，避免抢走输入框里的空格
-        if (_previewing)
+        // Esc = 全部停止（试听 + 演奏）。演奏时最容易想到的就是按 Esc，不能只停试听。
+        if (keyData == Keys.Escape && (_game.IsRunning || _previewing))
         {
-            if (keyData == Keys.Space)
-            {
-                TogglePreview();   // 暂停 / 继续
-                return true;
-            }
-            if (keyData == Keys.Escape)
-            {
-                StopPreview();
-                return true;
-            }
+            StopAll();
+            return true;
         }
+
+        // 空格只在试听中拦截，避免抢走输入框里的空格
+        if (_previewing && keyData == Keys.Space)
+        {
+            TogglePreview();   // 暂停 / 继续
+            return true;
+        }
+
         return base.ProcessCmdKey(ref msg, keyData);
     }
 

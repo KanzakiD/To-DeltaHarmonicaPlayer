@@ -231,7 +231,11 @@ public sealed class GamePlayer : IDisposable
 
         // 只有"这次真的在演奏"或"确实还按着键"才需要收尾松开。
         // 空闲状态下无条件 ReleaseAll() 会向系统注入抬起事件（桌面会冒右键菜单）。
-        if (!wasRunning && !InputSender.HasHeld) return;
+        if (!wasRunning && !InputSender.HasHeld)
+        {
+            IsRunning = false;
+            return;
+        }
 
         try
         {
@@ -241,6 +245,16 @@ public sealed class GamePlayer : IDisposable
         {
             // 忽略
         }
+
+        // 等演奏线程真的退出再返回：否则接着点「开始演奏」会撞上 IsRunning 还是 true，
+        // 表现为"停了以后马上开始没反应"。线程每 1ms 检查一次取消标志，最多等 300ms。
+        var thread = _thread;
+        if (thread is not null && thread.IsAlive && thread != Thread.CurrentThread)
+        {
+            try { thread.Join(300); } catch { /* 忽略 */ }
+        }
+
+        IsRunning = false;
         Log?.Invoke("已停止");
     }
 

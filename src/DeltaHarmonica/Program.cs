@@ -62,6 +62,13 @@ internal static class Program
             return;
         }
 
+        // 验证演奏的每个停止入口都能停（DryRun，不注入键鼠）
+        if (args.Length >= 1 && args[0] == "--game-test")
+        {
+            RunGameTest();
+            return;
+        }
+
         // 验证收藏筛选的选中态：切到收藏视图后抓真实屏幕
         if (args.Length >= 2 && args[0] == "--shot-fav")
         {
@@ -90,6 +97,34 @@ internal static class Program
             return;
         }
 
+        // 打印各区域矩形，供文档配图的标注坐标使用
+        if (args.Length >= 1 && args[0] == "--dump-layout")
+        {
+            var runForm = new MainForm();
+            runForm.Shown += (_, _) =>
+            {
+                foreach (var (name, rect) in runForm.LayoutRegions())
+                    Console.WriteLine($"{name} {rect.X} {rect.Y} {rect.Width} {rect.Height}");
+                runForm.Close();
+            };
+            Application.Run(runForm);
+            return;
+        }
+
+        // 用 DWM 合成结果截图（不需要窗口在前台，也不会重复画标题栏）
+        if (args.Length >= 2 && args[0] == "--shot-dwm")
+        {
+            RunDwmScreenshot(args[1]);
+            return;
+        }
+
+        // 看热键捕获对话框的布局
+        if (args.Length >= 2 && args[0] == "--shot-hotkey")
+        {
+            RunHotkeyDialogShot(args[1]);
+            return;
+        }
+
         // 验证预览的拖动与滚轮缩放真的生效
         if (args.Length >= 1 && args[0] == "--bg-test")
         {
@@ -113,6 +148,33 @@ internal static class Program
             try
             {
                 foreach (var line in form.RunChromeSelfTest())
+                {
+                    Console.WriteLine(line);
+                    if (line.StartsWith("FAIL", StringComparison.Ordinal)) exit = 1;
+                }
+            }
+            finally
+            {
+                form.Close();
+            }
+            Environment.ExitCode = exit;
+        };
+        Application.Run(form);
+    }
+
+    /// <summary>
+    /// 开发期自测：走一遍「开始演奏 → 各个停止入口」，确认停止不只靠 F8。
+    /// 内部用 DryRun，不注入任何键鼠。
+    /// </summary>
+    private static void RunGameTest()
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            var exit = 0;
+            try
+            {
+                foreach (var line in form.RunGameSelfTest())
                 {
                     Console.WriteLine(line);
                     if (line.StartsWith("FAIL", StringComparison.Ordinal)) exit = 1;
@@ -236,6 +298,59 @@ internal static class Program
                     {
                         g.CopyFromScreen(rect.Location, Point.Empty, rect.Size);
                     }
+                    bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                finally
+                {
+                    form.Close();
+                }
+            };
+            timer.Start();
+        };
+        Application.Run(form);
+    }
+
+    /// <summary>开发期核对：抓 DWM 合成结果，用于生成文档配图。</summary>
+    private static void RunDwmScreenshot(string path)
+    {
+        var form = new MainForm();
+        form.Shown += (_, _) =>
+        {
+            var timer = new System.Windows.Forms.Timer { Interval = 900 };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                try
+                {
+                    form.CaptureDwm(path);
+                }
+                finally
+                {
+                    form.Close();
+                }
+            };
+            timer.Start();
+        };
+        Application.Run(form);
+    }
+
+    /// <summary>开发期核对：热键捕获对话框的布局与字号。</summary>
+    private static void RunHotkeyDialogShot(string path)
+    {
+        UI.Theme.InitFonts();
+        var form = new UI.HotkeyCaptureDialog("开始演奏", 0x75, 0x77);
+        form.Shown += (_, _) =>
+        {
+            SetForegroundWindow(form.Handle);
+            var timer = new System.Windows.Forms.Timer { Interval = 1200 };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                try
+                {
+                    // 这个环境浏览器/微信常抢前台；这个对话框全是 WinForms 控件，离屏绘制更可靠
+                    using var bitmap = new Bitmap(form.Width, form.Height);
+                    form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height));
                     bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                 }
                 finally

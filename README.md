@@ -1,12 +1,12 @@
 <div align="center">
 
-官网：<https://tdhp.anxay.com>
-
 <img src="docs/images/logo.png" width="88" alt="TO系列-三角洲口琴播放器标识">
 
 # TO系列-三角洲口琴播放器
 
 **《三角洲行动》口琴自动演奏工具**
+
+[**官网 · tdhp.anxay.com**](https://tdhp.anxay.com)
 
 仓库名 `To-DeltaHarmonicaPlayer`，简称 TDHP。
 

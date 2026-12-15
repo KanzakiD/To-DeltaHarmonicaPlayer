@@ -118,7 +118,14 @@ internal static class Program
             return;
         }
 
-        // 看热键捕获对话框的布局
+        // 自测快捷键设置对话框：录制、校验、恢复默认
+        if (args.Length >= 1 && args[0] == "--hotkey-test")
+        {
+            RunHotkeyDialogTest();
+            return;
+        }
+
+        // 看快捷键设置对话框的布局
         if (args.Length >= 2 && args[0] == "--shot-hotkey")
         {
             RunHotkeyDialogShot(args[1]);
@@ -334,11 +341,25 @@ internal static class Program
         Application.Run(form);
     }
 
-    /// <summary>开发期核对：热键捕获对话框的布局与字号。</summary>
+    /// <summary>开发期自测：快捷键设置对话框的录制与校验逻辑。</summary>
+    private static void RunHotkeyDialogTest()
+    {
+        UI.Theme.InitFonts();
+        using var dialog = new UI.HotkeySettingsDialog(0x75, 0x77);
+        var exit = 0;
+        foreach (var line in dialog.RunSelfTest())
+        {
+            Console.WriteLine(line);
+            if (line.StartsWith("FAIL", StringComparison.Ordinal)) exit = 1;
+        }
+        Environment.ExitCode = exit;
+    }
+
+    /// <summary>开发期核对：快捷键设置对话框的布局与字号。</summary>
     private static void RunHotkeyDialogShot(string path)
     {
         UI.Theme.InitFonts();
-        var form = new UI.HotkeyCaptureDialog("开始演奏", 0x75, 0x77);
+        var form = new UI.HotkeySettingsDialog(0x75, 0x77);
         form.Shown += (_, _) =>
         {
             SetForegroundWindow(form.Handle);

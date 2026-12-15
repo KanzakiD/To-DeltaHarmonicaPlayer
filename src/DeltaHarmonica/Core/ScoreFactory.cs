@@ -3,7 +3,7 @@ namespace DeltaHarmonica.Core;
 public static class ScoreFactory
 {
     /// <summary>
-    /// 内置自检谱：从 C3 到 C#6 逐个半音走一遍，用来验证"键位 → 音高"映射与合成器音域。
+    /// 内置自检谱：从 C3 到 C#6 逐个半音走一遍，用来验证"键位 → 音高"映射与采样音域。
     /// 这里不是乐曲，是诊断工具。
     /// </summary>
     public static Score ScaleTest()

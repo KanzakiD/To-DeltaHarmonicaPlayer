@@ -57,8 +57,7 @@ public sealed class MainForm : Form
     private BackgroundArt? _background;
 
     private HotkeySettings _hotkeys = new();
-    private Button _btnHotkeyStart = null!;
-    private Button _btnHotkeyStop = null!;
+    private Button _btnHotkeySettings = null!;
 
     private Panel _panelLeft = null!;
     private Panel _panelRight = null!;
@@ -94,9 +93,6 @@ public sealed class MainForm : Form
     private CheckBox _chkDry = null!;
     private CheckBox _chkHotkey = null!;
     private SliderRow _trkVolume = null!;
-    private SliderRow _trkBright = null!;
-    private SliderRow _trkBreath = null!;
-    private SliderRow _trkVibrato = null!;
 
     public MainForm()
     {
@@ -126,7 +122,7 @@ public sealed class MainForm : Form
         BuildUi();
         UpdateHotkeyUi();
         ApplyPaletteToPanels();
-        ApplySynthSettings();   // 让滑块初值和合成参数保持一致，避免"界面看着 15、实际还在用旧值"
+        ApplyAudioSettings();   // 让滑块初值和播放音量保持一致，避免"界面看着 15、实际还在用旧值"
 
         _scoresRoot = ResolveScoresRoot();
         ReloadLibrary();
@@ -227,7 +223,7 @@ public sealed class MainForm : Form
         };
         var sub = new CaptionLabel
         {
-            Text = "MIDI → 游戏键位 → 自实现合成试听 · 严格按 C3–C#6 全半音键位映射",
+            Text = "MIDI → 游戏键位 → 真实口琴采样试听 · 严格按 C3–C#6 全半音键位映射",
             Font = Theme.Font(8.5f),
             ForeColor = Theme.TextDim,
             AutoSize = true,
@@ -794,15 +790,9 @@ public sealed class MainForm : Form
             Checked = true,
         };
 
-        _btnHotkeyStart = MakeButton("", 0, 0, 92, 24);
-        _btnHotkeyStart.Font = Theme.Font(8.5f);
-        _btnHotkeyStart.Location = new Point(120, 98);
-        _btnHotkeyStart.Click += (_, _) => ChangeHotkey(start: true);
-
-        _btnHotkeyStop = MakeButton("", 0, 0, 92, 24);
-        _btnHotkeyStop.Font = Theme.Font(8.5f);
-        _btnHotkeyStop.Location = new Point(216, 98);
-        _btnHotkeyStop.Click += (_, _) => ChangeHotkey(start: false);
+        _btnHotkeySettings = MakeButton("", 0, 128, 312, 30);
+        _btnHotkeySettings.Font = Theme.Font(9);
+        _btnHotkeySettings.Click += (_, _) => OpenHotkeySettings();
         _chkHotkey.CheckedChanged += (_, _) =>
         {
             if (_chkHotkey.Checked) RegisterHotkeys();
@@ -812,27 +802,24 @@ public sealed class MainForm : Form
         var tip = new Label
         {
             Text = "演奏前：游戏里取出口琴，点开始后有倒计时。\n游戏建议无边框窗口；如游戏以管理员运行，本程序也要管理员。",
-            Location = new Point(0, 126),
+            Location = new Point(0, 168),
             Size = new Size(310, 40),
             Font = Theme.Font(8),
             ForeColor = Theme.TextDim,
         };
 
         body.Controls.AddRange([lblCd, _numCountdown, lblSec, _chkDry, _chkHotkey,
-            _btnHotkeyStart, _btnHotkeyStop, tip]);
+            _btnHotkeySettings, tip]);
 
-        // ── 音色（合成参数）──
-        body.Controls.Add(SectionLabel("音色（实时合成，非录音）", 0, 172));
-        _trkVolume = AddSlider(body, "音量", 196, 0);
-        _trkBright = AddSlider(body, "明亮", 226, 1);
-        _trkBreath = AddSlider(body, "气声", 256, 2);
-        _trkVibrato = AddSlider(body, "颤音", 286, 3);
+        // ── 音量（音色为真实口琴采样，不再提供其他合成参数）──
+        body.Controls.Add(SectionLabel("声音", 0, 216));
+        _trkVolume = AddSlider(body, "音量", 240);
 
         // ── 键位表 ──
-        body.Controls.Add(SectionLabel("键位对照（点格子试听）", 0, 318));
+        body.Controls.Add(SectionLabel("键位对照（点格子试听）", 0, 276));
         _keymap = new KeyMapPanel
         {
-            Location = new Point(0, 342),
+            Location = new Point(0, 300),
             Size = new Size(312, 132),
         };
         _keymap.NoteClicked += (_, pitch) =>
@@ -845,10 +832,10 @@ public sealed class MainForm : Form
         body.Controls.Add(_keymap);
 
         // ── 外观 ──
-        body.Controls.Add(SectionLabel("外观（背景）", 0, 486));
-        var btnBackground = MakeButton("背景设置…", 0, 510, 150, 30);
+        body.Controls.Add(SectionLabel("外观（背景）", 0, 444));
+        var btnBackground = MakeButton("背景设置…", 0, 468, 150, 30);
         btnBackground.Click += (_, _) => OpenBackgroundSettings();
-        var btnBackgroundDefault = MakeButton("恢复默认", 158, 510, 154, 30);
+        var btnBackgroundDefault = MakeButton("恢复默认", 158, 468, 154, 30);
         btnBackgroundDefault.Click += (_, _) => ResetBackground();
         body.Controls.AddRange([btnBackground, btnBackgroundDefault]);
 
@@ -876,18 +863,18 @@ public sealed class MainForm : Form
 
     /// <summary>
     /// 添加一行滑块。行高固定 30px，与行距相等，相邻行不会互相覆盖。
-    /// 初值必须在挂事件之前设置，否则构造期就会触发一次 ApplySynthSettings。
+    /// 初值必须在挂事件之前设置，否则构造期就会触发一次 ApplyAudioSettings。
     /// </summary>
-    private SliderRow AddSlider(Panel parent, string name, int y, int index)
+    private SliderRow AddSlider(Panel parent, string name, int y)
     {
         var row = new SliderRow
         {
             Caption = name,
             Location = new Point(0, y),
             Size = new Size(312, 30),
-            Value = index switch { 0 => 15, 1 => 55, 2 => 45, _ => 35 },
+            Value = 15,
         };
-        row.ValueChanged += (_, _) => ApplySynthSettings();
+        row.ValueChanged += (_, _) => ApplyAudioSettings();
         parent.Controls.Add(row);
         return row;
     }
@@ -1475,12 +1462,9 @@ public sealed class MainForm : Form
         }
     }
 
-    private void ApplySynthSettings()
+    private void ApplyAudioSettings()
     {
         _audio.Player.Settings.Volume = _trkVolume.Value / 100.0;
-        _audio.Player.Settings.Brightness = _trkBright.Value / 100.0;
-        _audio.Player.Settings.Breath = _trkBreath.Value / 100.0;
-        _audio.Player.Settings.Vibrato = _trkVibrato.Value / 100.0;
     }
 
     // ────────────────────────────── 演奏 ──────────────────────────────
@@ -1525,51 +1509,67 @@ public sealed class MainForm : Form
         var stop = HotkeySettings.NameOf(_hotkeys.StopVk);
         _btnGame.Text = $"开始演奏  {start}";
         _btnGameStop.Text = $"停止  {stop}";
-        _btnHotkeyStart.Text = $"开始键 {start}";
-        _btnHotkeyStop.Text = $"停止键 {stop}";
+        _btnHotkeySettings.Text = $"快捷键设置：开始 {start} · 停止 {stop}…";
         UpdateStateLabel();
     }
 
-    /// <summary>改一个热键：先解除注册（捕获期间按键不能触发演奏），选完再按新键重新注册。</summary>
-    private void ChangeHotkey(bool start)
+    /// <summary>
+    /// 打开快捷键设置：先解除全局注册，避免录制按键时触发一次演奏；
+    /// 取消或改键后注册失败都要回到原来的绑定，界面文案同步刷新。
+    /// </summary>
+    private void OpenHotkeySettings()
     {
-        var action = start ? "开始演奏" : "停止";
-        var current = start ? _hotkeys.StartVk : _hotkeys.StopVk;
-        var other = start ? _hotkeys.StopVk : _hotkeys.StartVk;
+        var previousStart = _hotkeys.StartVk;
+        var previousStop = _hotkeys.StopVk;
 
         UnregisterHotkeys();
-        var picked = 0;
+        var accepted = false;
+        var pickedStart = previousStart;
+        var pickedStop = previousStop;
         try
         {
-            using var dialog = new HotkeyCaptureDialog(action, current, other);
-            if (dialog.ShowDialog(this) == DialogResult.OK) picked = dialog.ResultVk;
+            using var dialog = new HotkeySettingsDialog(previousStart, previousStop);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                pickedStart = dialog.StartVk;
+                pickedStop = dialog.StopVk;
+                accepted = true;
+            }
         }
         finally
         {
-            if (picked == 0) RegisterHotkeys();
+            if (!accepted) RegisterHotkeys();
+        }
+        if (!accepted) return;
+
+        if (pickedStart == previousStart && pickedStop == previousStop)
+        {
+            RegisterHotkeys();
+            return;
         }
 
-        if (picked == 0) return;
-
-        if (start) _hotkeys.StartVk = picked; else _hotkeys.StopVk = picked;
+        _hotkeys.StartVk = pickedStart;
+        _hotkeys.StopVk = pickedStop;
         _hotkeys.Normalize();
         UpdateHotkeyUi();
         _hotkeys.Save();
 
         if (_chkHotkey.Checked && !RegisterHotkeys())
         {
-            // 新键被别的程序占着：恢复原绑定，界面和日志都不能停在"看着改了其实没生效"的状态
-            if (start) _hotkeys.StartVk = current; else _hotkeys.StopVk = current;
+            var failedStart = HotkeySettings.NameOf(_hotkeys.StartVk);
+            var failedStop = HotkeySettings.NameOf(_hotkeys.StopVk);
+            _hotkeys.StartVk = previousStart;
+            _hotkeys.StopVk = previousStop;
             _hotkeys.Normalize();
             UpdateHotkeyUi();
             _hotkeys.Save();
             RegisterHotkeys();
-            AppendLog($"热键 {HotkeySettings.NameOf(picked)} 注册失败（可能被其他程序占用），已恢复为 " +
-                      HotkeySettings.NameOf(start ? _hotkeys.StartVk : _hotkeys.StopVk));
+            AppendLog($"热键 {failedStart} / {failedStop} 注册失败（可能被其他程序占用），已恢复为 " +
+                      $"{HotkeySettings.NameOf(_hotkeys.StartVk)} / {HotkeySettings.NameOf(_hotkeys.StopVk)}");
             return;
         }
 
-        AppendLog($"「{action}」热键改为 {HotkeySettings.NameOf(start ? _hotkeys.StartVk : _hotkeys.StopVk)}");
+        AppendLog($"快捷键已更新：开始 {HotkeySettings.NameOf(_hotkeys.StartVk)}、停止 {HotkeySettings.NameOf(_hotkeys.StopVk)}");
     }
 
     [DllImport("user32.dll")]

@@ -5,8 +5,8 @@ using NAudio.Wave.SampleProviders;
 namespace DeltaHarmonica.Audio;
 
 /// <summary>
-/// 试听播放器：按时间轴把每个音"合成"出来，与游戏演奏共用同一份按下/松开时刻，
-/// 所以试听听到的节奏、留白、长短就是游戏里会吹出来的效果（音色除外，音色是模拟的）。
+/// 试听播放器：按时间轴播放每个音（内嵌口琴采样），与游戏演奏共用同一份按下/松开时刻，
+/// 所以试听听到的节奏、留白、长短就是游戏里会吹出来的效果。
 /// </summary>
 public sealed class PreviewPlayer : ISampleProvider
 {
@@ -19,7 +19,6 @@ public sealed class PreviewPlayer : ISampleProvider
     private int _next;
     private long _samples;
     private double _totalSec;
-    private int _seed;
 
     /// <summary>
     /// 主谱是否在播。false 时输出静音且时间冻结。
@@ -35,7 +34,7 @@ public sealed class PreviewPlayer : ISampleProvider
 
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1);
 
-    public SynthSettings Settings { get; } = new();
+    public AudioSettings Settings { get; } = new();
     public bool Loop { get; set; }
     public bool IsFinished { get; private set; }
     public event Action? Finished;
@@ -127,9 +126,7 @@ public sealed class PreviewPlayer : ISampleProvider
                 note.StartMs / 1000.0,
                 note.HoldMs / 1000.0,
                 note.Pitch,
-                Settings,
-                SampleRate,
-                _seed++));
+                SampleRate));
             _next++;
         }
     }
@@ -188,8 +185,7 @@ public sealed class PreviewPlayer : ISampleProvider
                 remaining -= chunk;
             }
 
-            // 音量作用在主输出上：拖动滑块时，正在响的音也立刻跟随，
-            // 不必等下一个音重新起振（旧实现把音量烘进了每个音的构造里）。
+            // 音量作用在主输出上：拖动滑块时，正在响的音也立刻跟随。
             var vol = (float)Math.Clamp(Settings.Volume, 0, 1);
             for (var i = offset; i < offset + count; i++)
             {
@@ -208,7 +204,7 @@ public sealed class PreviewPlayer : ISampleProvider
         lock (_gate)
         {
             _solo.Add(new HarmonicaVoice(
-                _soloSamples / (double)SampleRate, seconds, pitch, Settings, SampleRate, _seed++));
+                _soloSamples / (double)SampleRate, seconds, pitch, SampleRate));
         }
     }
 

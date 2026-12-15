@@ -245,11 +245,27 @@ internal static class Program
                 $"实测 {measured:0.0}Hz");
         }
 
+        // 低八度 C3 与最高音 C#6 也必须在调上（低八度由 B3 采样降调得到）
+        foreach (var (pitch, freq) in new[] { (48, 130.81), (54, 185.0), (85, 1108.73) })
+        {
+            var samples = RenderSingleNote(pitch, 0.6);
+            var measured = GoertzelPeak(samples, freq * 0.9, freq * 1.1, 0.5);
+            var ratio = measured / freq;
+            Check(Math.Abs(ratio - 1) < 0.01, $"边缘音高 {HarmonicaMap.NoteName(pitch)} ≈ {freq:0.00}Hz",
+                $"实测 {measured:0.00}Hz");
+        }
+
         var silent = RenderSingleNote(60, 0.4);
         var rms = Rms(silent);
         Check(rms > 0.02, "有实际输出（非静音）", rms.ToString("0.0000"));
         var peak = silent.Max(Math.Abs);
         Check(peak <= 1.0, "不削顶", peak.ToString("0.000"));
+
+        // 长音走循环采样：3 秒后仍在响，不能循环完就断声
+        var longNote = RenderSingleNote(72, 3.0);
+        var tail = longNote.Skip(longNote.Length - PreviewPlayer.SampleRate / 2).ToArray();
+        var tailRms = Rms(tail);
+        Check(tailRms > 0.02, "3 秒长音尾部持续有声（循环不断）", tailRms.ToString("0.0000"));
     }
 
     private static double[] RenderSingleNote(int pitch, double seconds)

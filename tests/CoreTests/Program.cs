@@ -245,7 +245,7 @@ internal static class Program
                 $"实测 {measured:0.0}Hz");
         }
 
-        // 低八度 C3 与最高音 C#6 也必须在调上（低八度由 B3 采样降调得到）
+        // 音域两端 C3、F#3 与最高音 C#6 也必须在调上（每个音都是本音采样）
         foreach (var (pitch, freq) in new[] { (48, 130.81), (54, 185.0), (85, 1108.73) })
         {
             var samples = RenderSingleNote(pitch, 0.6);
@@ -253,6 +253,15 @@ internal static class Program
             var ratio = measured / freq;
             Check(Math.Abs(ratio - 1) < 0.01, $"边缘音高 {HarmonicaMap.NoteName(pitch)} ≈ {freq:0.00}Hz",
                 $"实测 {measured:0.00}Hz");
+        }
+
+        // 八度核对：按住段波形在目标周期（1/f）上必须自相似。采样若低一个八度，
+        // 目标周期只剩实际周期的一半，相关性为负，下面这项会失败（泛音法查不出八度错误）。
+        foreach (var pitch in new[] { 48, 55, 60, 66, 72, 78, 85 })
+        {
+            var samples = RenderSingleNote(pitch, 0.5);
+            var p = Periodicity(samples, PreviewPlayer.SampleRate, HarmonicaMap.Frequency(pitch));
+            Check(p > 0.8, $"基频八度正确 {HarmonicaMap.NoteName(pitch)} 周期自相似", p.ToString("0.000"));
         }
 
         var silent = RenderSingleNote(60, 0.4);
@@ -285,6 +294,32 @@ internal static class Program
         var buffer = new float[total];
         player.Read(buffer, 0, total);
         return buffer.Select(x => (double)x).ToArray();
+    }
+
+    /// <summary>目标周期上的归一化自相关峰值：基频正确时接近 1，低八度时接近 -1。</summary>
+    private static double Periodicity(double[] x, int sr, double freq)
+    {
+        var skip = (int)(0.08 * sr);
+        var len = Math.Min(x.Length - skip, (int)(0.26 * sr));
+        var best = -1.0;
+        var lagMin = (int)(sr / freq * 0.97);
+        var lagMax = (int)(sr / freq * 1.03) + 1;
+        for (var lag = lagMin; lag <= lagMax; lag++)
+        {
+            if (len - lag < sr / 100) continue;
+            double xy = 0, xx = 0, yy = 0;
+            for (var i = 0; i < len - lag; i++)
+            {
+                var a = x[skip + i];
+                var b = x[skip + i + lag];
+                xy += a * b;
+                xx += a * a;
+                yy += b * b;
+            }
+            var c = xy / Math.Sqrt(Math.Max(1e-18, xx * yy));
+            if (c > best) best = c;
+        }
+        return best;
     }
 
     private static double GoertzelPeak(double[] samples, double from, double to, double seconds)

@@ -7,7 +7,7 @@ namespace DeltaHarmonica.Audio;
 ///   · 起音 10ms 淡入，避免切进循环点时爆音；
 ///   · 持续段循环播放，短音与长音都是同一套口琴音色；
 ///   · 收音在按住时长的最后 35–110ms 内衰减，不超出游戏按键松开时刻；
-///   · 低八度音用 B3 采样降调重采样（线性插值），音色仍来自同一套口琴采样。
+///   · 每个音高直接播放对应采样的本音，不做变调重采样。
 /// </summary>
 public sealed class HarmonicaVoice
 {
@@ -33,10 +33,10 @@ public sealed class HarmonicaVoice
         _releaseSec = Math.Clamp(_holdSec * 0.30, 0.035, 0.11);
         _attackSec = Math.Min(0.010, _holdSec * 0.4);
 
-        if (HarmonicaSamples.TryGet(pitch, out var frames, out var rateRatio))
+        if (HarmonicaSamples.TryGet(pitch, out var frames))
         {
             _frames = frames;
-            _step = HarmonicaSamples.SampleRate / sampleRate * rateRatio;
+            _step = HarmonicaSamples.SampleRate / sampleRate;
             _gain = HarmonicaSamples.VoiceGain;
         }
         else

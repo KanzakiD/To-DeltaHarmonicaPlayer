@@ -31,4 +31,6 @@ python tools/_gen_ui.py       # docs/images/ui.png     —— 界面截图 + 区
 ## 采样库
 
 源 ogg 不放进仓库。设置 `TDHP_HARMONICA_SRC` 指向 39 个 `Harmonica_*.ogg` 的目录后运行 `_gen_samples.py`，
-脚本用 ffmpeg 校音、重采样、剪出无缝循环并打包成 `harmonica_samples.bin`。生成参数说明见脚本头注释。
+脚本用 ffmpeg 解码、按基频校准音高、重采样、剪出无缝循环并打包成 `harmonica_samples.bin`。
+源文件的音名标注比实际发声高一个八度（`Harmonica_C4.ogg` 实际发 C3），目标音高 m 取标注 m+12 的文件。
+生成参数说明见脚本头注释。

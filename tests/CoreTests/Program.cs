@@ -264,17 +264,29 @@ internal static class Program
             Check(p > 0.8, $"基频八度正确 {HarmonicaMap.NoteName(pitch)} 周期自相似", p.ToString("0.000"));
         }
 
+        // 起音核对：采样从 0 秒原录音起播，开头是气息渐强（不是一上来就满音量）。
+        // C4、C5 两段录音前 40ms 明显轻于 0.3 秒后；若回到"稳态循环 + 10ms 淡入"会接近 1。
+        foreach (var pitch in new[] { 60, 72 })
+        {
+            var held = RenderSingleNote(pitch, 0.7);
+            var sr = PreviewPlayer.SampleRate;
+            var early = Rms(held.Skip((int)(0.005 * sr)).Take((int)(0.040 * sr)).ToArray());
+            var later = Rms(held.Skip((int)(0.30 * sr)).Take((int)(0.15 * sr)).ToArray());
+            Check(early < 0.45 * later && early > 0.0003,
+                $"起音保留自然渐强 {HarmonicaMap.NoteName(pitch)}", $"前45ms {early:0.0000} / 0.3s后 {later:0.0000}");
+        }
+
         var silent = RenderSingleNote(60, 0.4);
         var rms = Rms(silent);
         Check(rms > 0.02, "有实际输出（非静音）", rms.ToString("0.0000"));
         var peak = silent.Max(Math.Abs);
         Check(peak <= 1.0, "不削顶", peak.ToString("0.000"));
 
-        // 长音走循环采样：3 秒后仍在响，不能循环完就断声
-        var longNote = RenderSingleNote(72, 3.0);
+        // 长音：起音段约 4.4 秒，之后进入循环体；8 秒后仍在响，不能播完起音就断声
+        var longNote = RenderSingleNote(72, 8.0);
         var tail = longNote.Skip(longNote.Length - PreviewPlayer.SampleRate / 2).ToArray();
         var tailRms = Rms(tail);
-        Check(tailRms > 0.02, "3 秒长音尾部持续有声（循环不断）", tailRms.ToString("0.0000"));
+        Check(tailRms > 0.02, "8 秒长音尾部持续有声（循环不断）", tailRms.ToString("0.0000"));
     }
 
     private static double[] RenderSingleNote(int pitch, double seconds)
@@ -775,19 +787,29 @@ internal static class Program
         var rms = Rms(buffer.Select(x => (double)x).ToArray());
         Check(rms > 0.02, "整曲有声音", rms.ToString("0.0000"));
 
-        // 每个音的起音点都应该有能量（检测是否有音被吞掉）
+        // 每个音起音后都要有能量（检测是否有音被吞掉）。采样从 0 秒原录音起播，
+        // 开头是自然渐强（前 50ms 本来就轻），所以在起音后 0.22 秒内取最响的 50ms 窗口。
         var missing = 0;
+        var minOnset = double.MaxValue;
         foreach (var note in timeline.Notes)
         {
             var start = (int)(note.StartMs / 1000.0 * PreviewPlayer.SampleRate);
-            var window = (int)(0.05 * PreviewPlayer.SampleRate);
-            var end = Math.Min(buffer.Length, start + window);
-            if (end <= start) continue;
-            var local = 0.0;
-            for (var i = start; i < end; i++) local += buffer[i] * buffer[i];
-            if (Math.Sqrt(local / (end - start)) < 0.005) missing++;
+            var win = (int)(0.05 * PreviewPlayer.SampleRate);
+            var span = (int)(Math.Min(0.22, Math.Max(0.06, note.HoldMs / 1000.0)) * PreviewPlayer.SampleRate);
+            var best = 0.0;
+            for (var off = 0; off + win <= span; off += win / 5)
+            {
+                var s0 = start + off;
+                var s1 = Math.Min(buffer.Length, s0 + win);
+                if (s1 - s0 < win / 2) break;
+                var local = 0.0;
+                for (var i = s0; i < s1; i++) local += buffer[i] * buffer[i];
+                best = Math.Max(best, Math.Sqrt(local / (s1 - s0)));
+            }
+            minOnset = Math.Min(minOnset, best);
+            if (best < 0.002) missing++;
         }
-        Check(missing == 0, "没有音的起音是静音", missing.ToString());
+        Check(missing == 0, "每个音起音段都有声音", $"{missing} 个不足，最小 RMS {minOnset:0.0000}");
 
         // 逐个音核对：渲染出来的音高必须就是谱面上的音高
         var wrongPitch = 0;

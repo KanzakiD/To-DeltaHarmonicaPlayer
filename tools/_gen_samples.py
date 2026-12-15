@@ -15,11 +15,14 @@
      与目标 12 平均律频率比较得到音分偏差（逐音约 -8 至 +13 音分）；
   2) 按 目标频率/实测基频 的比率做 FFT 重采样（同时完成到 32 kHz 的转换），
      重采样后再测一次基频，残差超过 0.2 音分就按累计比率重做，最多 3 轮；
-  3) 取原录音 4.4 秒后的稳定段，按循环内实测基频的整数个周期取约 1.35 秒
-     作为循环体，并在 ±1/4 周期内按相关性对齐相位，首 0.24 秒与后续信号
-     平滑交叉淡化，循环点同相、可无缝循环；
-  4) 每个音统一归一化到 RMS 0.14，播放时再乘统一增益（见 HarmonicaSamples.cs）；
-  5) 打包成单个二进制资源：THS1 / 32000 / count / [midi, frames, int16...]。
+  3) 保留原录音从 0 秒起的完整起音段（含气息逐渐增强的自然渐强，4.4 秒处截止），
+     循环体取自 4.4 秒后的稳定段，长度约为 1.35 秒且为整数个周期；按基频解析信号
+     的相位在半周期内逐样本微调循环长度，使循环末尾与 0.24 秒前的延续同相，
+     再把循环体最后 0.24 秒平滑交叉淡化到紧挨循环起点之前的一段，循环点同相、无缝；
+  4) 起音段与循环体用同一个系数（按循环体 RMS 归一到 0.14）缩放，保留原录音的强弱包络，
+     播放时再乘统一增益（见 HarmonicaSamples.cs）；
+  5) 打包成单个二进制资源：THS2 / 32000 / count / [midi, frames, loopStart, int16...]，
+     frames 为总帧数，loopStart 为循环体起点帧（起音段长度），播完循环体后回到 loopStart。
 
 重跑方式：
   set TDHP_HARMONICA_SRC=<39 个 ogg 所在目录>
@@ -167,7 +170,13 @@ def analytic_band(x, sr, freq):
     return np.fft.ifft(z)
 
 
-def build_loop(x, target, ratio):
+def build_sample(x, target, ratio):
+    """返回 (起音段 + 循环体, 总帧数, 循环起点帧, 相位差)。
+
+    起音段 = 重采样后原录音的 0 秒到循环起点（约 4.4 秒 / 比率），保留自然渐强；
+    循环体 = 循环起点之后整数个周期（约 1.35 秒），末尾 0.24 秒与循环起点之前的一段
+    平滑交叉淡化，wrap 时与起音段末尾相接。
+    """
     sr = DST_RATE
     start = int(round(LOOP_START_SRC / ratio * sr))
     cycles = max(1, round(LOOP_SECONDS * target))
@@ -197,19 +206,24 @@ def build_loop(x, target, ratio):
         if dphi < best[0]:
             best = (dphi, cand)
     phase_err, n = best
-    if start + n + xf >= len(x):
-        raise ValueError(f"采样太短：需要 {start + n + xf}，只有 {len(x)}")
+    if start + n + xf >= len(x) or start < xf:
+        raise ValueError(f"采样太短：start={start} n={n} xf={xf} len={len(x)}")
 
+    # 循环体：原录音 [start, start+n)，末尾 0.24 秒渐变为紧挨 start 之前的 0.24 秒，
+    # 这样接在起音段末尾（x[start-1]）之后，wrap 时 loop[0]=x[start] 与原录音相邻。
     loop = x[start:start + n].copy()
-    tail = x[start + n:start + n + xf]      # 接在循环末尾之后的真实延续
-    head = x[start:start + xf]              # 循环开头
+    endseg = x[start + n - xf:start + n]      # 循环末尾之后本来会接的延续
+    prev = x[start - xf:start]               # 循环起点之前的 0.24 秒
     t = (np.arange(xf) + 0.5) / xf
     w = t * t * (3 - 2 * t)
-    loop[:xf] = tail * (1 - w) + head * w   # j=0 → tail[0]，衔接 loop[n-1]；j=xf → head
+    loop[n - xf:] = endseg * (1 - w) + prev * w
 
     rms = float(np.sqrt(np.mean(loop ** 2)))
-    loop *= TARGET_RMS / max(rms, 1e-9)
-    return loop, n, phase_err
+    scale = TARGET_RMS / max(rms, 1e-9)
+    loop *= scale
+    attack = x[:start] * scale
+    combined = np.concatenate([attack, loop])
+    return combined, len(combined), start, phase_err
 
 
 def main():
@@ -222,7 +236,7 @@ def main():
         sys.exit("未找到 ffmpeg（可设置环境变量 FFMPEG）")
 
     entries = []
-    print(f"{'MIDI':>4} {'目标':<5} {'源文件':<16} {'原始音分':>8} {'残差音分':>8} {'循环帧':>7} {'相位差':>6} {'峰值':>6}")
+    print(f"{'MIDI':>4} {'目标':<5} {'源文件':<16} {'原始音分':>8} {'残差音分':>8} {'起音帧':>7} {'循环帧':>7} {'相位差':>6} {'峰值':>6}")
     for midi in range(TARGET_FIRST, TARGET_LAST + 1):
         src = src_dir / (src_name(midi) + ".ogg")
         if not src.exists():
@@ -231,33 +245,43 @@ def main():
         target = target_freq(midi)
         raw_cents = 1200 * math.log2(estimate_f0(raw, SRC_RATE, target, 4.0, 7.6) / target)
         tuned, ratio, residual = retune(raw, target)
-        loop, n, phase_err = build_loop(tuned, target, ratio)
-        peak = float(np.max(np.abs(loop)))
-        pcm = np.clip(np.round(loop * 32767), -32768, 32767).astype("<i2")
-        entries.append((midi, n, pcm))
-        print(f"{midi:>4} {note_label(midi):<5} {src_name(midi)[10:]:<16} {raw_cents:>+8.1f} {residual:>+8.2f} {n:>7} {math.degrees(phase_err):>5.1f}° {peak:>6.2f}")
+        combined, frames, loop_start, phase_err = build_sample(tuned, target, ratio)
+        peak = float(np.max(np.abs(combined)))
+        pcm = np.clip(np.round(combined * 32767), -32768, 32767).astype("<i2")
+        entries.append((midi, frames, loop_start, pcm))
+        print(f"{midi:>4} {note_label(midi):<5} {src_name(midi)[10:]:<16} {raw_cents:>+8.1f} {residual:>+8.2f} {loop_start:>7} {frames - loop_start:>7} {math.degrees(phase_err):>5.1f}° {peak:>6.2f}")
 
     with OUT.open("wb") as f:
-        f.write(b"THS1")
+        f.write(b"THS2")
         f.write(struct.pack("<II", DST_RATE, len(entries)))
-        for midi, n, pcm in entries:
-            f.write(struct.pack("<II", midi, n))
+        for midi, frames, loop_start, pcm in entries:
+            f.write(struct.pack("<III", midi, frames, loop_start))
             f.write(pcm.tobytes())
     print(f"输出：{OUT}  {OUT.stat().st_size:,} 字节（{OUT.stat().st_size / 1048576:.2f} MB）")
 
-    # 回读校验：循环段实测基频与目标音高相差不超过 3.5 音分（录音自身有 ±3 音分的气息摆动）
+    # 回读校验：① 循环段实测基频与目标音高相差不超过 3.5 音分（录音自身有 ±3 音分气息摆动）；
+    #           ② 起音段开头 50ms 明显轻于循环段（自然渐强还在）、不削顶，两处循环接缝不超过正常波形斜率。
     bad = 0
     with OUT.open("rb") as f:
-        f.read(4)
+        if f.read(4) != b"THS2":
+            sys.exit("回读校验：表头不是 THS2")
         rate, count = struct.unpack("<II", f.read(8))
         for _ in range(count):
-            midi, n = struct.unpack("<II", f.read(8))
-            x = np.frombuffer(f.read(2 * n), dtype="<i2").astype(np.float64) / 32768
-            f0 = estimate_f0(x, rate, target_freq(midi), t0=0.0, t1=min(1.2, n / rate - 0.65), win_sec=0.5)
+            midi, frames, loop_start = struct.unpack("<III", f.read(12))
+            x = np.frombuffer(f.read(2 * frames), dtype="<i2").astype(np.float64) / 32768
+            body = x[loop_start:]
+            f0 = estimate_f0(body, rate, target_freq(midi), t0=0.0, t1=min(1.2, len(body) / rate - 0.65), win_sec=0.5)
             c = 1200 * math.log2(f0 / target_freq(midi))
-            if abs(c) > 3.5:
+            early = float(np.sqrt(np.mean(x[:int(0.05 * rate)] ** 2)))
+            loop_rms = float(np.sqrt(np.mean(body ** 2)))
+            p99 = float(np.percentile(np.abs(np.diff(x)), 99))
+            seam_attack = abs(x[loop_start] - x[loop_start - 1])     # 起音段末尾 → 循环体起点
+            seam_wrap = abs(x[loop_start] - x[-1])                   # 循环体末尾 → 循环体起点
+            if (abs(c) > 3.5 or early > 0.7 * loop_rms or np.max(np.abs(x)) > 0.98
+                    or seam_attack > 1.5 * p99 or seam_wrap > 1.5 * p99):
                 bad += 1
-                print(f"  校验失败 MIDI {midi}: 实测 {f0:.2f} Hz（{c:+.1f} 音分）")
+                print(f"  校验失败 MIDI {midi}: {f0:.2f} Hz（{c:+.1f} 音分） 起音/循环 RMS={early / loop_rms:.2f} "
+                      f"峰值 {np.max(np.abs(x)):.2f} 接缝 {seam_attack / p99:.2f}/{seam_wrap / p99:.2f}")
     print(f"回读校验：{count} 个音，超差 {bad} 个")
     if bad:
         sys.exit(1)

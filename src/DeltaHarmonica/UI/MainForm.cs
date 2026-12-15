@@ -122,7 +122,7 @@ public sealed class MainForm : Form
         BuildUi();
         UpdateHotkeyUi();
         ApplyPaletteToPanels();
-        ApplyAudioSettings();   // 让滑块初值和播放音量保持一致，避免"界面看着 15、实际还在用旧值"
+        ApplyAudioSettings();   // 让滑块初值和播放音量保持一致，避免"界面看着 35、实际还在用旧值"
 
         _scoresRoot = ResolveScoresRoot();
         ReloadLibrary();
@@ -872,7 +872,7 @@ public sealed class MainForm : Form
             Caption = name,
             Location = new Point(0, y),
             Size = new Size(312, 30),
-            Value = 15,
+            Value = AudioSettings.DefaultVolumePercent,
         };
         row.ValueChanged += (_, _) => ApplyAudioSettings();
         parent.Controls.Add(row);

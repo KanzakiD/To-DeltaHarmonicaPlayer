@@ -575,9 +575,10 @@ internal static class Program
         Check(row.Value == 100, "高于上限夹到 100");
         Check(events == 3, "两次越界各触发一次事件", events.ToString());
 
-        // 四个滑块的默认值：音量 25，其余 55 / 45 / 35
-        var defaults = new[] { 25, 55, 45, 35 };
-        Check(defaults.Length == 4 && defaults[0] == 25, "音量默认 25");
+        // 默认音量只有一处定义：AudioSettings.DefaultVolumePercent，界面滑块初值引用它
+        var defaults = new DeltaHarmonica.Audio.AudioSettings();
+        Check(DeltaHarmonica.Audio.AudioSettings.DefaultVolumePercent == 35 && Math.Abs(defaults.Volume - 0.35) < 1e-9,
+            "音量默认 35", $"滑块 {DeltaHarmonica.Audio.AudioSettings.DefaultVolumePercent} / 输出 {defaults.Volume:0.00}");
     }
 
     // ── 7.4 空闲时绝不能碰系统键鼠 ─────────────────────────────
